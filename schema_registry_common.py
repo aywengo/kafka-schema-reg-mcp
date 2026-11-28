@@ -14,11 +14,13 @@ import os
 import re
 import ssl
 import sys
+import threading
 import time
+import traceback
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Union
-from urllib.parse import quote, urlparse
+from typing import Any, Dict, List, Match, Optional, Union
+from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlsplit, urlunsplit
 
 import aiohttp
 import requests
@@ -63,41 +65,207 @@ def log_ssl_configuration():
 log_ssl_configuration()
 
 
-# Sensitive data filter for logging
+# Query keys whose values are credentials when a registry URL is shown.
+_SECRET_QUERY_KEYS = frozenset(
+    {
+        "password",
+        "passwd",
+        "token",
+        "api_key",
+        "apikey",
+        "api-key",
+        "access_token",
+        "secret",
+        "client_secret",
+    }
+)
+_URL_IN_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"<>]+")
+_TRAILING_URL_PUNCTUATION = ".,;)"
+_BASIC_AUTH_PATTERNS = (
+    (
+        re.compile(
+            r"Authorization[\"']?\s*:\s*[\"']?Basic\s+[A-Za-z0-9+/=]+[\"']?",
+            re.IGNORECASE,
+        ),
+        "Authorization: Basic ***MASKED***",
+    ),
+    (
+        re.compile(
+            r"\"Authorization\"[\"']?\s*:\s*[\"']Basic\s+[A-Za-z0-9+/=]+[\"']",
+            re.IGNORECASE,
+        ),
+        '"Authorization": "Basic ***MASKED***"',
+    ),
+    (
+        re.compile(r"Basic\s+[A-Za-z0-9+/]{20,}={0,2}", re.IGNORECASE),
+        "Basic ***MASKED***",
+    ),
+)
+
+
+def _mask_authorization(text: str) -> str:
+    """Hide Basic credentials in a log line or error string."""
+    for pattern, replacement in _BASIC_AUTH_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def _netloc_without_userinfo(parts: Any) -> str:
+    """Host and port from a split URL, without userinfo."""
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    if parts.port is not None:
+        return f"{host}:{parts.port}"
+    return host
+
+
+def _query_without_secrets(query: str) -> str:
+    """Drop query parameters that carry a credential."""
+    if not query:
+        return ""
+    pairs = parse_qsl(query, keep_blank_values=True)
+    kept = [(key, value) for key, value in pairs if key.lower() not in _SECRET_QUERY_KEYS]
+    if len(kept) == len(pairs):
+        return query
+    return urlencode(kept)
+
+
+def redact_url_userinfo(url: str) -> str:
+    """Return a URL with userinfo and secret query parameters removed.
+
+    Host, port, path, and non-secret query parameters stay so the address
+    still identifies the registry. A value that is not a URL is unchanged.
+    """
+    if not url or "://" not in url:
+        return url
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    has_userinfo = parts.username is not None or parts.password is not None
+    query = _query_without_secrets(parts.query)
+    if not has_userinfo and query == parts.query:
+        return url
+    if not parts.hostname:
+        return url
+    netloc = _netloc_without_userinfo(parts) if has_userinfo else parts.netloc
+    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+
+
+def url_userinfo_flags(url: str) -> tuple[bool, bool]:
+    """Whether a URL contains a username and whether it contains a password."""
+    if not url or "://" not in url:
+        return False, False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False, False
+    return parts.username is not None, parts.password is not None
+
+
+def url_secret_values(url: str) -> set[str]:
+    """Decoded credentials embedded in a URL."""
+    if not url or "://" not in url:
+        return set()
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return set()
+    values = set()
+    if parts.username:
+        values.add(parts.username)
+    if parts.password:
+        values.add(parts.password)
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        if value and key.lower() in _SECRET_QUERY_KEYS:
+            values.add(value)
+    return values
+
+
+def redact_userinfo_in_text(text: str) -> str:
+    """Remove credentials from every URL embedded in free text."""
+    if not text or "://" not in text:
+        return text
+
+    def replace(match: Match[str]) -> str:
+        raw = match.group(0)
+        suffix = ""
+        while raw and raw[-1] in _TRAILING_URL_PUNCTUATION:
+            suffix = raw[-1] + suffix
+            raw = raw[:-1]
+        return redact_url_userinfo(raw) + suffix
+
+    return _URL_IN_TEXT.sub(replace, text)
+
+
+def public_error_message(error: object) -> str:
+    """Exception text safe to return or log."""
+    return redact_userinfo_in_text(_mask_authorization(str(error)))
+
+
+def _redact_log_arg(value: object) -> object:
+    """Redact a log argument when it is text or an exception."""
+    if isinstance(value, (str, BaseException)):
+        return public_error_message(value)
+    return value
+
+
+def _redact_log_args(args: object) -> object:
+    """Redact credentials in logging's % interpolation arguments."""
+    if not args:
+        return args
+    if isinstance(args, dict):
+        return {key: _redact_log_arg(value) for key, value in args.items()}
+    if isinstance(args, tuple):
+        return tuple(_redact_log_arg(value) for value in args)
+    return _redact_log_arg(args)
+
+
 class SensitiveDataFilter(logging.Filter):
     """Filter to mask sensitive data in log messages."""
 
-    def filter(self, record):
-        """Mask Authorization headers and other sensitive data in log messages."""
-        if hasattr(record, "msg") and record.msg:
-            msg = str(record.msg)
-
-            # Mask Authorization headers (various formats)
-            # Pattern 1: Standard header format
-            msg = re.sub(
-                r'Authorization["\']?\s*:\s*["\']?Basic\s+[A-Za-z0-9+/=]+["\']?',
-                "Authorization: Basic ***MASKED***",
-                msg,
-                flags=re.IGNORECASE,
-            )
-
-            # Pattern 2: JSON format with quotes
-            msg = re.sub(
-                r'"Authorization"["\']?\s*:\s*["\']Basic\s+[A-Za-z0-9+/=]+["\']',
-                '"Authorization": "Basic ***MASKED***"',
-                msg,
-                flags=re.IGNORECASE,
-            )
-
-            # Pattern 3: Any Base64 string that looks like credentials (longer than 20 chars)
-            msg = re.sub(r"Basic\s+[A-Za-z0-9+/]{20,}={0,2}", "Basic ***MASKED***", msg, flags=re.IGNORECASE)
-
-            # Mask potential credentials in URLs
-            msg = re.sub(r"://([^:]+):([^@]+)@", "://***MASKED***:***MASKED***@", msg)
-
-            record.msg = msg
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Mask Authorization headers and URL userinfo in log records."""
+        if record.msg:
+            record.msg = public_error_message(record.msg)
+        record.args = _redact_log_args(record.args)
+        if record.exc_info and record.exc_info[0] is not None and not record.exc_text:
+            record.exc_text = public_error_message("".join(traceback.format_exception(*record.exc_info)))
         return True
 
+
+_redaction_state = threading.local()
+
+
+def _redacting_log_record(*args: Any, **kwargs: Any) -> logging.LogRecord:
+    """Build a log record with credentials removed before any handler sees it.
+
+    Logger filters do not run for records that propagate from a child logger,
+    so redaction has to happen when the record is created. The record is built
+    with ``LogRecord`` directly so a module reload cannot wrap this function
+    around itself.
+    """
+    record = logging.LogRecord(*args, **kwargs)
+    if getattr(_redaction_state, "active", False):
+        return record
+    _redaction_state.active = True
+    try:
+        if isinstance(record.msg, str) and record.msg:
+            record.msg = public_error_message(record.msg)
+        record.args = _redact_log_args(record.args)
+        if record.exc_info and record.exc_info[0] is not None and not record.exc_text:
+            formatted = "".join(traceback.format_exception(*record.exc_info))
+            if formatted:
+                record.exc_text = public_error_message(formatted)
+    except Exception:
+        return record
+    finally:
+        _redaction_state.active = False
+    return record
+
+
+logging.setLogRecordFactory(_redacting_log_record)
 
 # Apply sensitive data filter to all loggers
 logging.getLogger().addFilter(SensitiveDataFilter())
@@ -208,22 +376,39 @@ class RegistryConfig:
     description: str = ""
     viewonly: bool = False
 
+    def public_url(self) -> str:
+        """Registry address without embedded credentials."""
+        return redact_url_userinfo(self.url)
+
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to dictionary with sensitive data masked."""
+        """Convert to a dictionary with credentials removed."""
         result = asdict(self)
+        if result.get("user") and result["user"] == self.password:
+            result["user"] = "***MASKED***"
         if result.get("password"):
             result["password"] = "***MASKED***"
+        result["url"] = self.public_url()
         return result
 
     def __repr__(self) -> str:
         """Safe representation without credentials."""
         password_masked = "***MASKED***" if self.password else ""
-        return f"RegistryConfig(name={self.name!r}, url={self.url!r}, user={self.user!r}, password={password_masked!r}, description={self.description!r}, viewonly={self.viewonly})"
+        user = "***MASKED***" if self.user and self.user == self.password else self.user
+        return (
+            f"RegistryConfig(name={self.name!r}, url={self.public_url()!r}, "
+            f"user={user!r}, password={password_masked!r}, "
+            f"description={self.description!r}, viewonly={self.viewonly})"
+        )
 
     def __str__(self) -> str:
         """Safe string representation without credentials."""
-        auth_info = f"user={self.user}" if self.user else "no-auth"
-        return f"Registry config: {self.name} at {self.url} ({auth_info})"
+        if self.user and self.user == self.password:
+            auth_info = "user=***MASKED***"
+        elif self.user:
+            auth_info = f"user={self.user}"
+        else:
+            auth_info = "no-auth"
+        return f"Registry config: {self.name} at {self.public_url()} ({auth_info})"
 
 
 @dataclass
@@ -278,7 +463,8 @@ class GuardedSession(requests.Session):
             return
         if read_post and self._is_read_post(url):
             return
-        raise ViewOnlyError(f"Registry '{self._config.name}' is VIEWONLY; refusing {method} {url}")
+        safe_url = redact_url_userinfo(url)
+        raise ViewOnlyError(f"Registry '{self._config.name}' is VIEWONLY; refusing {method} {safe_url}")
 
     def post(self, url, *args, **kwargs):
         self._guard("POST", url, read_post=True)
@@ -299,7 +485,7 @@ class RegistryClient:
     def __init__(self, config: RegistryConfig):
         # Validate the registry URL on initialization
         if not validate_url(config.url):
-            raise ValueError(f"Invalid or unsafe registry URL: {config.url}")
+            raise ValueError(f"Invalid or unsafe registry URL: {redact_url_userinfo(config.url)}")
 
         self.config = config
         self.auth = None
@@ -315,7 +501,7 @@ class RegistryClient:
 
         # Log SSL configuration for this client
         logger = logging.getLogger(__name__)
-        logger.info(f"Created secure session for registry '{config.name}' at {config.url}")
+        logger.info(f"Created secure session for registry '{config.name}' at {config.public_url()}")
 
     def _create_secure_session(self) -> requests.Session:
         """Create a secure requests session with proper SSL/TLS configuration."""
@@ -379,13 +565,16 @@ class RegistryClient:
 
     def __repr__(self) -> str:
         """Safe representation without credentials."""
-        return f"RegistryClient(name={self.config.name!r}, url={self.config.url!r}, viewonly={self.config.viewonly})"
+        return (
+            f"RegistryClient(name={self.config.name!r}, url={self.config.public_url()!r}, "
+            f"viewonly={self.config.viewonly})"
+        )
 
     def __str__(self) -> str:
         """Safe string representation without credentials."""
         auth_status = "authenticated" if self.config.user else "no-auth"
         ssl_status = "SSL-enabled" if ENFORCE_SSL_TLS_VERIFICATION else "SSL-disabled"
-        return f"Registry '{self.config.name}' at {self.config.url} ({auth_status}, {ssl_status})"
+        return f"Registry '{self.config.name}' at {self.config.public_url()} ({auth_status}, {ssl_status})"
 
     def build_context_url(self, base_url: str, context: Optional[str] = None) -> str:
         """Build URL with optional context support."""
@@ -418,7 +607,7 @@ class RegistryClient:
                 return {
                     "status": "connected",
                     "registry": self.config.name,
-                    "url": self.config.url,
+                    "url": self.config.public_url(),
                     "response_time_ms": response.elapsed.total_seconds() * 1000,
                     "ssl_verified": ENFORCE_SSL_TLS_VERIFICATION,
                 }
@@ -426,17 +615,17 @@ class RegistryClient:
                 return {
                     "status": "error",
                     "registry": self.config.name,
-                    "error": f"HTTP {response.status_code}: {response.text}",
+                    "error": public_error_message(f"HTTP {response.status_code}: {response.text}"),
                 }
         except requests.exceptions.SSLError as e:
             return {
                 "status": "error",
                 "registry": self.config.name,
-                "error": f"SSL verification failed: {str(e)}",
+                "error": f"SSL verification failed: {public_error_message(e)}",
                 "ssl_error": True,
             }
         except Exception as e:
-            return {"status": "error", "registry": self.config.name, "error": str(e)}
+            return {"status": "error", "registry": self.config.name, "error": public_error_message(e)}
 
     def get_subjects(self, context: Optional[str] = None) -> List[str]:
         """Get subjects from this registry."""
@@ -476,7 +665,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def register_schema(
         self,
@@ -498,7 +687,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def get_global_config(self, context: Optional[str] = None) -> Dict[str, Any]:
         """Get global configuration settings."""
@@ -510,7 +699,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def update_global_config(self, compatibility: str, context: Optional[str] = None) -> Dict[str, Any]:
         """Update global configuration settings."""
@@ -528,7 +717,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def get_subject_config(self, subject: str, context: Optional[str] = None) -> Dict[str, Any]:
         """Get configuration settings for a specific subject."""
@@ -540,7 +729,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def update_subject_config(self, subject: str, compatibility: str, context: Optional[str] = None) -> Dict[str, Any]:
         """Update configuration settings for a specific subject."""
@@ -558,7 +747,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def get_mode(self, context: Optional[str] = None) -> Dict[str, Any]:
         """Get the current mode of the Schema Registry."""
@@ -570,7 +759,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def update_mode(self, mode: str, context: Optional[str] = None) -> Dict[str, Any]:
         """Update the mode of the Schema Registry."""
@@ -588,7 +777,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def get_subject_mode(self, subject: str, context: Optional[str] = None) -> Dict[str, Any]:
         """Get the mode for a specific subject."""
@@ -600,7 +789,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def update_subject_mode(self, subject: str, mode: str, context: Optional[str] = None) -> Dict[str, Any]:
         """Update the mode for a specific subject."""
@@ -618,7 +807,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def get_schema_versions(self, subject: str, context: Optional[str] = None) -> Union[List[int], Dict[str, str]]:
         """Get all versions of a schema."""
@@ -628,7 +817,7 @@ class RegistryClient:
             response.raise_for_status()
             return response.json()
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def check_compatibility(
         self,
@@ -650,7 +839,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def get_metadata_id(self) -> Dict[str, Any]:
         """Get metadata ID information from the registry."""
@@ -666,7 +855,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def get_metadata_version(self) -> Dict[str, Any]:
         """Get version and commit information from the registry."""
@@ -682,7 +871,7 @@ class RegistryClient:
             result["registry"] = self.config.name
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": public_error_message(e)}
 
     def get_server_metadata(self) -> Dict[str, Any]:
         """Get comprehensive server metadata including ID and version information."""
@@ -796,20 +985,20 @@ class BaseRegistryManager:
                         if response.status == 200:
                             results[name] = {
                                 "status": "connected",
-                                "url": client.config.url,
+                                "url": client.config.public_url(),
                                 "response_time_ms": response_time,
                             }
                         else:
                             results[name] = {
                                 "status": "error",
-                                "url": client.config.url,
-                                "error": f"HTTP {response.status}: {await response.text()}",
+                                "url": client.config.public_url(),
+                                "error": public_error_message(f"HTTP {response.status}: {await response.text()}"),
                             }
                 except Exception as e:
                     results[name] = {
                         "status": "error",
-                        "url": client.config.url,
-                        "error": str(e),
+                        "url": client.config.public_url(),
+                        "error": public_error_message(e),
                     }
 
         return {
@@ -895,7 +1084,11 @@ class SingleRegistryManager(BaseRegistryManager):
                 )
                 self.registries["default"] = RegistryClient(config)
                 self.default_registry = "default"
-                logging.info(f"Loaded single registry: default at {SINGLE_REGISTRY_URL} (viewonly: {SINGLE_VIEWONLY})")
+                logging.info(
+                    "Loaded single registry: default at %s (viewonly: %s)",
+                    redact_url_userinfo(SINGLE_REGISTRY_URL),
+                    SINGLE_VIEWONLY,
+                )
             except ValueError as e:
                 logging.error(f"Failed to load single registry: {e}")
 
@@ -946,7 +1139,13 @@ class MultiRegistryManager(BaseRegistryManager):
                     if self.default_registry is None:
                         self.default_registry = name
 
-                    logging.info(f"Loaded registry {i}: {name} at {url} (viewonly: {viewonly})")
+                    logging.info(
+                        "Loaded registry %s: %s at %s (viewonly: %s)",
+                        i,
+                        name,
+                        redact_url_userinfo(url),
+                        viewonly,
+                    )
                 except ValueError as e:
                     logging.error(f"Failed to load registry {i} ({name}): {e}")
 
@@ -963,7 +1162,11 @@ class MultiRegistryManager(BaseRegistryManager):
                 )
                 self.registries["default"] = RegistryClient(config)
                 self.default_registry = "default"
-                logging.info(f"Loaded single registry: default at {SINGLE_REGISTRY_URL} (viewonly: {SINGLE_VIEWONLY})")
+                logging.info(
+                    "Loaded single registry: default at %s (viewonly: %s)",
+                    redact_url_userinfo(SINGLE_REGISTRY_URL),
+                    SINGLE_VIEWONLY,
+                )
             except ValueError as e:
                 logging.error(f"Failed to load single registry: {e}")
 
@@ -1132,7 +1335,7 @@ def format_schema_as_avro_idl(schema_str: str, subject: str) -> str:
             return f"// Non-record schema for {subject}\n{json.dumps(schema_obj, indent=2)}"
 
     except Exception as e:
-        return f"// Error converting schema to IDL: {str(e)}\n{schema_str}"
+        return f"// Error converting schema to IDL: {public_error_message(e)}\n{schema_str}"
 
 
 def get_schema_with_metadata(
@@ -1155,14 +1358,14 @@ def get_schema_with_metadata(
         # Add export metadata
         schema_data["metadata"] = {
             "exported_at": datetime.now().isoformat(),
-            "registry_url": client.config.url,
+            "registry_url": client.config.public_url(),
             "context": context,
             "export_version": "1.7.0",
         }
 
         return schema_data
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": public_error_message(e)}
 
 
 def export_schema(
@@ -1184,7 +1387,7 @@ def export_schema(
         else:
             return schema_data
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": public_error_message(e)}
 
 
 def export_subject(
@@ -1237,14 +1440,14 @@ def export_subject(
         if include_metadata:
             result["metadata"] = {
                 "exported_at": datetime.now().isoformat(),
-                "registry_url": client.config.url,
+                "registry_url": client.config.public_url(),
                 "context": context,
                 "export_version": "1.7.0",
             }
 
         return result
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": public_error_message(e)}
 
 
 def _incomplete_aggregate(kind: str, name: str, failed: Dict[str, Any]) -> Dict[str, Any]:
@@ -1304,13 +1507,13 @@ def export_context(
         if include_metadata:
             result["metadata"] = {
                 "exported_at": datetime.now().isoformat(),
-                "registry_url": client.config.url,
+                "registry_url": client.config.public_url(),
                 "export_version": "1.7.0",
             }
 
         return result
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": public_error_message(e)}
 
 
 def export_global(
@@ -1354,13 +1557,13 @@ def export_global(
         if include_metadata:
             result["metadata"] = {
                 "exported_at": datetime.now().isoformat(),
-                "registry_url": client.config.url,
+                "registry_url": client.config.public_url(),
                 "export_version": "1.7.0",
             }
 
         return result
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": public_error_message(e)}
 
 
 # ===== BATCH OPERATIONS =====
@@ -1414,7 +1617,7 @@ def clear_context_batch(
                             "error": "Delete failed",
                         }
                 except Exception as e:
-                    return {"subject": subject, "status": "failed", "error": str(e)}
+                    return {"subject": subject, "status": "failed", "error": public_error_message(e)}
 
             # Execute deletions in parallel (max 10 concurrent)
             with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
@@ -1440,7 +1643,7 @@ def clear_context_batch(
                     # For now, mark as successful
                     context_deleted = True
                 except Exception as e:
-                    context_deletion_error = str(e)
+                    context_deletion_error = public_error_message(e)
 
         # Calculate metrics
         end_time = datetime.now()
@@ -1484,4 +1687,4 @@ def clear_context_batch(
         return result
 
     except Exception as e:
-        return {"error": f"Batch cleanup failed: {str(e)}"}
+        return {"error": f"Batch cleanup failed: {public_error_message(e)}"}

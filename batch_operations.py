@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional
 
 from fastmcp.dependencies import Progress
 
+from schema_registry_common import public_error_message
 from schema_validation import create_error_response, structured_output
 
 # Configure logging
@@ -103,7 +104,9 @@ async def clear_context_batch_tool(
         )
 
     except Exception as e:
-        return create_error_response(str(e), error_code="BATCH_OPERATION_FAILED", registry_mode=registry_mode)
+        return create_error_response(
+            public_error_message(e), error_code="BATCH_OPERATION_FAILED", registry_mode=registry_mode
+        )
 
 
 async def _execute_clear_context_batch(
@@ -255,7 +258,7 @@ async def _execute_clear_context_batch(
                     if future.result():
                         subjects_deleted += 1
                 except Exception as e:
-                    errors.append(str(e))
+                    errors.append(public_error_message(e))
 
                 # Increment progress after each deletion completes
                 await increment_progress(
@@ -302,8 +305,8 @@ async def _execute_clear_context_batch(
             "duration_seconds": time.time() - start_time,
             "success_rate": 0.0,
             "performance": 0.0,
-            "message": f"Batch cleanup failed: {str(e)}",
-            "error": str(e),
+            "message": f"Batch cleanup failed: {public_error_message(e)}",
+            "error": public_error_message(e),
             "registry": registry,
             "batching_method": "application_level",
         }
@@ -391,7 +394,9 @@ async def clear_multiple_contexts_batch_tool(
         )
 
     except Exception as e:
-        return create_error_response(str(e), error_code="BATCH_OPERATION_FAILED", registry_mode=registry_mode)
+        return create_error_response(
+            public_error_message(e), error_code="BATCH_OPERATION_FAILED", registry_mode=registry_mode
+        )
 
 
 async def _execute_clear_multiple_contexts_batch(
@@ -515,7 +520,7 @@ async def _execute_clear_multiple_contexts_batch(
                                 total_subjects_deleted += 1
                                 context_deleted_count += 1
                         except Exception as e:
-                            errors.append(str(e))
+                            errors.append(public_error_message(e))
 
                 # Context deletion not supported by Schema Registry API
                 if delete_contexts_after:
@@ -527,9 +532,9 @@ async def _execute_clear_multiple_contexts_batch(
                 )
 
             except Exception as e:
-                errors.append(f"Error processing context '{context}': {str(e)}")
+                errors.append(f"Error processing context '{context}': {public_error_message(e)}")
                 # Increment progress even on error to keep counter accurate
-                await increment_progress(f"Error processing context '{context}': {str(e)}")
+                await increment_progress(f"Error processing context '{context}': {public_error_message(e)}")
 
         await update_progress("Computing final results")
 
@@ -570,7 +575,7 @@ async def _execute_clear_multiple_contexts_batch(
             "duration_seconds": time.time() - start_time,
             "success_rate": 0.0,
             "performance": 0.0,
-            "message": f"Multi-context cleanup failed: {str(e)}",
-            "error": str(e),
+            "message": f"Multi-context cleanup failed: {public_error_message(e)}",
+            "error": public_error_message(e),
             "batching_method": "application_level",
         }

@@ -19,6 +19,7 @@ from dr_planning import RPO_OPTIONS, RTO_OPTIONS, SCENARIO_OPTIONS, build_dr_pla
 from elicitation import ElicitationManager, ElicitationResponse
 from mrtr import as_bool, ask
 from multi_step_elicitation import MultiStepElicitationManager
+from schema_registry_common import public_error_message
 from workflow_definitions import get_all_workflows, get_workflow_by_id
 
 logger = logging.getLogger(__name__)
@@ -72,7 +73,7 @@ class WorkflowMCPTools:
 
             except Exception as e:
                 logger.error(f"Error starting workflow: {str(e)}")
-                return json.dumps({"error": f"Failed to start workflow: {str(e)}"})
+                return json.dumps({"error": f"Failed to start workflow: {public_error_message(e)}"})
 
         @self.mcp.tool(description="List available multi-step workflows")
         async def list_workflows() -> str:
@@ -487,7 +488,7 @@ class WorkflowMCPTools:
                     include_runbook=as_bool(include_runbook, True),
                 )
             except ValueError as e:
-                return json.dumps({"error": str(e)})
+                return json.dumps({"error": public_error_message(e)})
             return json.dumps(plan)
 
 

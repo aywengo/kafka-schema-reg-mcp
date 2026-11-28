@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from protocol_version import current_protocol_version
 from resource_linking import add_links_to_response
+from schema_registry_common import public_error_message
 from schema_validation import (
     create_error_response,
     structured_output,
@@ -566,7 +567,7 @@ async def find_missing_schemas_tool(
                         "subject": subject,
                         "versions": [],
                         "version_count": 0,
-                        "error": f"Failed to get subject details: {str(e)}",
+                        "error": f"Failed to get subject details: {public_error_message(e)}",
                     }
                 )
 

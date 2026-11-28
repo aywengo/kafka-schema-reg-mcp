@@ -171,6 +171,7 @@ from schema_registry_common import (
     MultiRegistryManager,
 )
 from schema_registry_common import check_viewonly_mode as _check_viewonly_mode
+from schema_registry_common import public_error_message, redact_url_userinfo
 from schema_validation import (
     create_error_response,
     create_success_response,
@@ -527,7 +528,7 @@ try:
     else:
         logger.warning("⚠️ Failed to register elicitation handlers, using fallback implementation")
 except Exception as e:
-    logger.error(f"❌ Error initializing elicitation MCP integration: {str(e)}")
+    logger.error(f"❌ Error initializing elicitation MCP integration: {public_error_message(e)}")
     logger.info("📝 Falling back to mock elicitation implementation")
 
 # Initialize multi-step elicitation workflow system
@@ -541,7 +542,7 @@ try:
     logger.info("✅ Multi-step elicitation workflows registered with MCP server")
     logger.info(f"✅ {len(multi_step_manager.workflows)} workflows available")
 except Exception as e:
-    logger.error(f"❌ Error initializing multi-step elicitation workflows: {str(e)}")
+    logger.error(f"❌ Error initializing multi-step elicitation workflows: {public_error_message(e)}")
     logger.info("📝 Multi-step workflows not available")
     multi_step_manager = None
 
@@ -2048,7 +2049,7 @@ try:
     logger.info("✅ Bulk Operations Wizard registered with MCP server")
 
 except Exception as e:
-    logger.error(f"❌ Error initializing Bulk Operations Wizard: {str(e)}")
+    logger.error(f"❌ Error initializing Bulk Operations Wizard: {public_error_message(e)}")
     logger.info("📝 Bulk Operations Wizard not available")
 
 
@@ -2136,7 +2137,7 @@ def list_elicitation_requests():
         }
     except Exception as e:
         return create_error_response(
-            f"Failed to list elicitation requests: {str(e)}",
+            f"Failed to list elicitation requests: {public_error_message(e)}",
             error_code="ELICITATION_LIST_FAILED",
             registry_mode=REGISTRY_MODE,
         )
@@ -2164,7 +2165,7 @@ def get_elicitation_request(request_id: str):
         }
     except Exception as e:
         return create_error_response(
-            f"Failed to get elicitation request: {str(e)}",
+            f"Failed to get elicitation request: {public_error_message(e)}",
             error_code="ELICITATION_GET_FAILED",
             registry_mode=REGISTRY_MODE,
         )
@@ -2190,7 +2191,7 @@ def cancel_elicitation_request(request_id: str):
             )
     except Exception as e:
         return create_error_response(
-            f"Failed to cancel elicitation request: {str(e)}",
+            f"Failed to cancel elicitation request: {public_error_message(e)}",
             error_code="ELICITATION_CANCEL_FAILED",
             registry_mode=REGISTRY_MODE,
         )
@@ -2222,7 +2223,7 @@ def get_elicitation_status():
         }
     except Exception as e:
         return create_error_response(
-            f"Failed to get elicitation status: {str(e)}",
+            f"Failed to get elicitation status: {public_error_message(e)}",
             error_code="ELICITATION_STATUS_FAILED",
             registry_mode=REGISTRY_MODE,
         )
@@ -2585,7 +2586,7 @@ def _internal_get_mcp_compliance_status():
 
     except Exception as e:
         return create_error_response(
-            f"Failed to get compliance status: {str(e)}",
+            f"Failed to get compliance status: {public_error_message(e)}",
             error_code="COMPLIANCE_STATUS_FAILED",
             registry_mode=REGISTRY_MODE,
         )
@@ -2802,7 +2803,7 @@ def test_oauth_discovery_endpoints(server_url: str = "http://localhost:8000"):
 
     results: Dict[str, Any] = {
         "test_time": datetime.now(timezone.utc).isoformat(),
-        "server_url": server_url,
+        "server_url": redact_url_userinfo(server_url),
         "oauth_enabled": os.getenv("ENABLE_AUTH", "false").lower() == "true",
         "mcp_protocol_version": current_protocol_version(),
         "endpoints": {},
@@ -2822,10 +2823,14 @@ def test_oauth_discovery_endpoints(server_url: str = "http://localhost:8000"):
             response = requests.get(endpoint_url, timeout=10)
 
             endpoint_result = {
-                "url": endpoint_url,
+                "url": redact_url_userinfo(endpoint_url),
                 "status_code": response.status_code,
                 "success": response.status_code in [200, 404],  # 404 is OK if OAuth disabled
-                "headers": dict(response.headers),
+                "headers": {
+                    key: value
+                    for key, value in response.headers.items()
+                    if key.lower() not in {"authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key"}
+                },
                 "response_time_ms": response.elapsed.total_seconds() * 1000,
             }
 
@@ -2895,9 +2900,9 @@ def test_oauth_discovery_endpoints(server_url: str = "http://localhost:8000"):
 
         except requests.exceptions.RequestException as e:
             endpoint_result = {
-                "url": endpoint_url,
+                "url": redact_url_userinfo(endpoint_url),
                 "success": False,
-                "error": str(e),
+                "error": public_error_message(e),
                 "note": "Could not connect to endpoint",
             }
 
@@ -3007,7 +3012,7 @@ def registry_names_resource():
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get registry names: {str(e)}",
+            "error": f"Failed to get registry names: {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": "registry://names",
                 "registry_mode": REGISTRY_MODE,
@@ -3031,7 +3036,7 @@ def registry_info_resource():
                 registry_info = get_registry_info_tool(registry_manager, REGISTRY_MODE, name)
                 all_registries[name] = registry_info
             except Exception as e:
-                all_registries[name] = {"error": str(e)}
+                all_registries[name] = {"error": public_error_message(e)}
 
         result = {
             "registries": all_registries,
@@ -3052,7 +3057,7 @@ def registry_info_resource():
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get registry info: {str(e)}",
+            "error": f"Failed to get registry info: {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": "registry://info",
                 "registry_mode": REGISTRY_MODE,
@@ -3083,7 +3088,7 @@ def registry_info_specific_resource(name: str):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get info for registry '{name}': {str(e)}",
+            "error": f"Failed to get info for registry '{name}': {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": f"registry://info/{name}",
                 "registry_name": name,
@@ -3114,7 +3119,7 @@ def registry_status_resource():
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get registry status: {str(e)}",
+            "error": f"Failed to get registry status: {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": "registry://status",
                 "registry_mode": REGISTRY_MODE,
@@ -3145,7 +3150,7 @@ def registry_status_specific_resource(name: str):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get status for registry '{name}': {str(e)}",
+            "error": f"Failed to get status for registry '{name}': {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": f"registry://status/{name}",
                 "registry_name": name,
@@ -3178,7 +3183,7 @@ def registry_mode_resource():
                 )
                 all_modes[name] = mode_info
             except Exception as e:
-                all_modes[name] = {"error": str(e)}
+                all_modes[name] = {"error": public_error_message(e)}
 
         result = {
             "registries": all_modes,
@@ -3192,7 +3197,7 @@ def registry_mode_resource():
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get registry modes: {str(e)}",
+            "error": f"Failed to get registry modes: {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": "registry://mode",
                 "registry_mode": REGISTRY_MODE,
@@ -3231,7 +3236,7 @@ def registry_mode_specific_resource(name: str):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get mode for registry '{name}': {str(e)}",
+            "error": f"Failed to get mode for registry '{name}': {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": f"registry://mode/{name}",
                 "registry_name": name,
@@ -3273,7 +3278,7 @@ def registry_subjects_resource(name: str, context: Optional[str] = None):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get subjects for registry '{name}': {str(e)}",
+            "error": f"Failed to get subjects for registry '{name}': {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": f"registry://{name}/subjects",
                 "registry_name": name,
@@ -3312,7 +3317,7 @@ def registry_context_subjects_resource(name: str, context: str):
     except Exception as e:
         return json.dumps(
             {
-                "error": f"Failed to get subjects for registry '{name}' context '{context}': {e}",
+                "error": f"Failed to get subjects for registry '{name}' context '{context}': {public_error_message(e)}",
                 "resource_info": {
                     "resource_uri": f"registry://{name}/contexts/{context}/subjects",
                     "registry_name": name,
@@ -3353,7 +3358,7 @@ def registry_contexts_resource(name: str):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get contexts for registry '{name}': {str(e)}",
+            "error": f"Failed to get contexts for registry '{name}': {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": f"registry://{name}/contexts",
                 "registry_name": name,
@@ -3394,7 +3399,7 @@ def registry_config_resource(name: str, context: Optional[str] = None):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get config for registry '{name}': {str(e)}",
+            "error": f"Failed to get config for registry '{name}': {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": f"registry://{name}/config",
                 "registry_name": name,
@@ -3442,7 +3447,10 @@ def schema_versions_default_context_resource(name: str, subject: str):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get schema versions for '{subject}' from registry '{name}' (default context): {str(e)}",
+            "error": (
+                f"Failed to get schema versions for '{subject}' from registry "
+                f"'{name}' (default context): {public_error_message(e)}"
+            ),
             "resource_info": {
                 "resource_uri": f"schema://{name}/{subject}/versions",
                 "registry_name": name,
@@ -3482,7 +3490,7 @@ def schema_by_id_resource(name: str, schema_id: int):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get schema id {schema_id} from registry '{name}': {str(e)}",
+            "error": f"Failed to get schema id {schema_id} from registry '{name}': {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": resource_uri,
                 "registry_name": name,
@@ -3529,7 +3537,7 @@ def schema_content_resource(name: str, context: str, subject: str, version: str 
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get schema '{subject}' from registry '{name}' context '{context}': {str(e)}",
+            "error": f"Failed to get schema '{subject}' from registry '{name}' context '{context}': {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": f"schema://{name}/{context}/{subject}",
                 "registry_name": name,
@@ -3577,7 +3585,7 @@ def schema_content_default_context_resource(name: str, subject: str, version: st
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get schema '{subject}' from registry '{name}' (default context): {str(e)}",
+            "error": f"Failed to get schema '{subject}' from registry '{name}' (default context): {public_error_message(e)}",
             "resource_info": {
                 "resource_uri": f"schema://{name}/{subject}",
                 "registry_name": name,
@@ -3623,7 +3631,10 @@ def schema_versions_resource(name: str, context: str, subject: str):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get schema versions for '{subject}' from registry '{name}' context '{context}': {str(e)}",
+            "error": (
+                f"Failed to get schema versions for '{subject}' from registry "
+                f"'{name}' context '{context}': {public_error_message(e)}"
+            ),
             "resource_info": {
                 "resource_uri": f"schema://{name}/{context}/{subject}/versions",
                 "registry_name": name,
@@ -3671,7 +3682,10 @@ def subject_config_resource(name: str, context: str, subject: str):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get config for subject '{subject}' in context '{context}' from registry '{name}': {str(e)}",
+            "error": (
+                f"Failed to get config for subject '{subject}' in context '{context}' "
+                f"from registry '{name}': {public_error_message(e)}"
+            ),
             "resource_info": {
                 "resource_uri": f"subject://{name}/{context}/{subject}/config",
                 "registry_name": name,
@@ -3716,7 +3730,10 @@ def subject_config_default_context_resource(name: str, subject: str):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get config for subject '{subject}' from registry '{name}' (default context): {str(e)}",
+            "error": (
+                f"Failed to get config for subject '{subject}' from registry "
+                f"'{name}' (default context): {public_error_message(e)}"
+            ),
             "resource_info": {
                 "resource_uri": f"subject://{name}/{subject}/config",
                 "registry_name": name,
@@ -3761,7 +3778,10 @@ def subject_mode_resource(name: str, context: str, subject: str):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get mode for subject '{subject}' in context '{context}' from registry '{name}': {str(e)}",
+            "error": (
+                f"Failed to get mode for subject '{subject}' in context '{context}' "
+                f"from registry '{name}': {public_error_message(e)}"
+            ),
             "resource_info": {
                 "resource_uri": f"subject://{name}/{context}/{subject}/mode",
                 "registry_name": name,
@@ -3806,7 +3826,10 @@ def subject_mode_default_context_resource(name: str, subject: str):
         return json.dumps(result, indent=2)
     except Exception as e:
         error_response = {
-            "error": f"Failed to get mode for subject '{subject}' from registry '{name}' (default context): {str(e)}",
+            "error": (
+                f"Failed to get mode for subject '{subject}' from registry "
+                f"'{name}' (default context): {public_error_message(e)}"
+            ),
             "resource_info": {
                 "resource_uri": f"subject://{name}/{subject}/mode",
                 "registry_name": name,

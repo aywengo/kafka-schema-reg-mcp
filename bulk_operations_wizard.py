@@ -18,6 +18,7 @@ from fastmcp.dependencies import Progress
 
 from elicitation import ElicitationField, ElicitationManager, ElicitationRequest, ElicitationType
 from mrtr import as_bool, ask
+from schema_registry_common import public_error_message
 
 # from batch_operations import BatchOperations  # Not needed for now
 
@@ -562,9 +563,9 @@ class BulkOperationsWizard:
                 await _safe_progress_call(active_progress, "set_message", "Rolling back operation...")
                 await self._rollback_operation(operation_type, items, params)
 
-            await _safe_progress_call(active_progress, "set_message", f"Operation failed: {str(e)}")
+            await _safe_progress_call(active_progress, "set_message", f"Operation failed: {public_error_message(e)}")
 
-            return {"status": "failed", "error": str(e), "processed": len(results)}
+            return {"status": "failed", "error": public_error_message(e), "processed": len(results)}
 
     async def _create_backup(self, items: List[Any], operation_type: BulkOperationType) -> str:
         """Create backup before bulk operation"""
