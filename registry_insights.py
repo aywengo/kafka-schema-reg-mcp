@@ -21,7 +21,7 @@ from urllib.parse import quote
 from fastmcp.dependencies import Progress
 
 from protocol_version import current_protocol_version
-from schema_registry_common import get_default_client
+from schema_registry_common import get_default_client, public_error_message
 from schema_validation import create_error_response, structured_output
 
 logger = logging.getLogger(__name__)
@@ -130,7 +130,7 @@ def _read(client: Any, path: str, context: Optional[str], fallback: Callable[[],
     try:
         return _get_json(client, path, context, fallback, config)
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": public_error_message(e)}
 
 
 def _strict_list(client: Any, path: str, context: Optional[str], fallback: Callable[[], Any]) -> list:

@@ -7,6 +7,7 @@ run commands for the kafka-schema-reg-migrator tool.
 """
 
 import asyncio
+import json
 import os
 import sys
 
@@ -134,9 +135,9 @@ async def test_docker_command_generation():
         "SOURCE_SCHEMA_REGISTRY_URL=http://source-registry:8081",
         "DEST_SCHEMA_REGISTRY_URL=http://target-registry:8082",
         "SOURCE_USERNAME=source_user",
-        "SOURCE_PASSWORD=source_pass",
+        "-e SOURCE_PASSWORD",
         "DEST_USERNAME=target_user",
-        "DEST_PASSWORD=target_pass",
+        "-e DEST_PASSWORD",
         "ENABLE_MIGRATION=true",
         "DRY_RUN=true",
         "PRESERVE_IDS=true",
@@ -150,6 +151,13 @@ async def test_docker_command_generation():
             print(f"❌ Missing in docker command: {check}")
             return False
 
+    if "SOURCE_PASSWORD=" in docker_cmd or "DEST_PASSWORD=" in docker_cmd:
+        print("❌ Docker command includes a password value")
+        return False
+    if "source_pass" in docker_cmd or "target_pass" in docker_cmd:
+        print("❌ Docker command includes a password value")
+        return False
+
     print("✅ Docker command correct")
 
     # Check environment variables
@@ -162,9 +170,9 @@ async def test_docker_command_generation():
         "DRY_RUN=true",
         "PRESERVE_IDS=true",
         "SOURCE_USERNAME=source_user",
-        "SOURCE_PASSWORD=source_pass",
+        "SOURCE_PASSWORD",
         "DEST_USERNAME=target_user",
-        "DEST_PASSWORD=target_pass",
+        "DEST_PASSWORD",
         "SOURCE_CONTEXT=test-context",
         "DEST_CONTEXT=prod-context",
         "DEST_IMPORT_MODE=true",
@@ -174,6 +182,10 @@ async def test_docker_command_generation():
         if env_var not in env_vars:
             print(f"❌ Missing environment variable: {env_var}")
             return False
+
+    if any("source_pass" in env_var or "target_pass" in env_var for env_var in env_vars):
+        print(f"❌ Environment variables include a password value: {env_vars}")
+        return False
 
     print("✅ Environment variables correct")
 
@@ -190,6 +202,14 @@ async def test_docker_command_generation():
     instructions_text = " ".join(result["instructions"])
     if docker_cmd not in instructions_text:
         print("❌ Docker command not found in instructions")
+        return False
+
+    if "Export SOURCE_PASSWORD and DEST_PASSWORD in your shell" not in instructions_text:
+        print("❌ Instructions do not tell the operator to export passwords")
+        return False
+    serialized = json.dumps(result)
+    if "source_pass" in serialized or "target_pass" in serialized:
+        print("❌ Password value found in serialized result")
         return False
 
     print("✅ Instructions correct")

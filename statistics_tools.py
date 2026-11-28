@@ -19,7 +19,7 @@ from typing import Any, Dict, Optional
 from fastmcp.dependencies import Progress
 
 from protocol_version import current_protocol_version
-from schema_registry_common import get_default_client
+from schema_registry_common import get_default_client, public_error_message
 from schema_validation import (
     create_error_response,
     structured_output,
@@ -79,7 +79,9 @@ def count_contexts_tool(registry_manager, registry_mode: str, registry: Optional
 
         return result
     except Exception as e:
-        return create_error_response(str(e), error_code="CONTEXT_COUNT_FAILED", registry_mode=registry_mode)
+        return create_error_response(
+            public_error_message(e), error_code="CONTEXT_COUNT_FAILED", registry_mode=registry_mode
+        )
 
 
 @structured_output("count_schemas", fallback_on_error=True)
@@ -142,7 +144,9 @@ def count_schemas_tool(
 
         return result
     except Exception as e:
-        return create_error_response(str(e), error_code="SCHEMA_COUNT_FAILED", registry_mode=registry_mode)
+        return create_error_response(
+            public_error_message(e), error_code="SCHEMA_COUNT_FAILED", registry_mode=registry_mode
+        )
 
 
 @structured_output("count_schema_versions", fallback_on_error=True)
@@ -211,7 +215,9 @@ def count_schema_versions_tool(
 
         return result
     except Exception as e:
-        return create_error_response(str(e), error_code="VERSION_COUNT_FAILED", registry_mode=registry_mode)
+        return create_error_response(
+            public_error_message(e), error_code="VERSION_COUNT_FAILED", registry_mode=registry_mode
+        )
 
 
 @structured_output("get_registry_statistics", fallback_on_error=True)
@@ -328,7 +334,9 @@ def get_registry_statistics_tool(
 
         return result
     except Exception as e:
-        return create_error_response(str(e), error_code="REGISTRY_STATISTICS_FAILED", registry_mode=registry_mode)
+        return create_error_response(
+            public_error_message(e), error_code="REGISTRY_STATISTICS_FAILED", registry_mode=registry_mode
+        )
 
 
 # ===== OPTIMIZED ASYNC STATISTICS FUNCTIONS =====
@@ -419,7 +427,7 @@ async def _count_schemas_async(
                             f"Processed context '{ctx}' ({len(subjects) if not isinstance(subjects, dict) else 0} schemas)"
                         )
                     except Exception as e:
-                        all_schemas[ctx] = {"error": str(e)}
+                        all_schemas[ctx] = {"error": public_error_message(e)}
                         await progress.increment()
 
             result = {
@@ -440,7 +448,7 @@ async def _count_schemas_async(
             result.update(metadata_copy)
             return result
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": public_error_message(e)}
 
 
 @structured_output("count_schemas_task_queue", fallback_on_error=True)
@@ -467,7 +475,9 @@ async def count_schemas_task_queue_tool(
             progress=progress,
         )
     except Exception as e:
-        return create_error_response(str(e), error_code="SCHEMA_COUNT_FAILED", registry_mode=registry_mode)
+        return create_error_response(
+            public_error_message(e), error_code="SCHEMA_COUNT_FAILED", registry_mode=registry_mode
+        )
 
 
 async def _get_registry_statistics_async(
@@ -546,7 +556,7 @@ async def _get_registry_statistics_async(
 
                 except Exception as e:
                     if include_context_details:
-                        context_stats.append({"context": context, "error": str(e)})
+                        context_stats.append({"context": context, "error": public_error_message(e)})
 
         await progress.set_message("Finalizing statistics")
 
@@ -571,7 +581,7 @@ async def _get_registry_statistics_async(
         return result
 
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": public_error_message(e)}
 
 
 def _analyze_context_parallel(client, context: Optional[str], registry: Optional[str]) -> Dict[str, Any]:
@@ -606,7 +616,7 @@ def _analyze_context_parallel(client, context: Optional[str], registry: Optional
         return {"schemas": schema_count, "versions": version_count}
 
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": public_error_message(e)}
 
 
 @structured_output("get_registry_statistics_task_queue", fallback_on_error=True)
@@ -633,4 +643,6 @@ async def get_registry_statistics_task_queue_tool(
             progress=progress,
         )
     except Exception as e:
-        return create_error_response(str(e), error_code="REGISTRY_STATISTICS_FAILED", registry_mode=registry_mode)
+        return create_error_response(
+            public_error_message(e), error_code="REGISTRY_STATISTICS_FAILED", registry_mode=registry_mode
+        )

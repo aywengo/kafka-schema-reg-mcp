@@ -8,7 +8,7 @@ It should be imported and called from the main server file.
 import logging
 from typing import Optional
 
-from schema_registry_common import BaseRegistryManager
+from schema_registry_common import BaseRegistryManager, public_error_message
 from smart_defaults_config import get_config
 from smart_defaults_integration import enable_smart_defaults_globally
 
@@ -108,7 +108,7 @@ def get_smart_defaults_status() -> dict:
             },
         }
     except Exception as e:
-        return {"enabled": False, "error": str(e)}
+        return {"enabled": False, "error": public_error_message(e)}
 
 
 # Usage example for main server file:

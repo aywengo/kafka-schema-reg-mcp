@@ -37,6 +37,7 @@ from elicitation import (
     elicit_with_fallback,
 )
 from mrtr import as_bool, ask_request
+from schema_registry_common import public_error_message
 from schema_validation import create_error_response
 
 
@@ -810,7 +811,7 @@ async def migrate_schema_interactive(
                     logger.warning(f"⚠️ Schema backup failed: {backup_result.get('error')}")
             except Exception as e:
                 logger.warning(f"⚠️ Schema backup failed: {str(e)}")
-                backup_result = {"error": f"Backup failed: {str(e)}"}
+                backup_result = {"error": f"Backup failed: {public_error_message(e)}"}
 
         # Now proceed with the actual schema migration
         migration_result = await _maybe_await(
@@ -913,7 +914,7 @@ async def migrate_schema_interactive(
                         except Exception as e:
                             verification_result = {
                                 "verification_type": "basic",
-                                "error": f"Verification failed: {str(e)}",
+                                "error": f"Verification failed: {public_error_message(e)}",
                                 "checks": [],
                             }
 
@@ -925,7 +926,7 @@ async def migrate_schema_interactive(
 
             except Exception as e:
                 logger.warning(f"⚠️ Post-migration verification failed: {str(e)}")
-                comparison_result = {"error": f"Verification failed: {str(e)}"}
+                comparison_result = {"error": f"Verification failed: {public_error_message(e)}"}
 
         # Add elicitation and operation metadata to result
         if isinstance(migration_result, dict):

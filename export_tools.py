@@ -19,7 +19,7 @@ from schema_registry_common import export_context as common_export_context
 from schema_registry_common import export_global as common_export_global
 from schema_registry_common import export_schema as common_export_schema
 from schema_registry_common import export_subject as common_export_subject
-from schema_registry_common import get_default_client
+from schema_registry_common import get_default_client, public_error_message
 from schema_validation import (
     create_error_response,
     structured_output,
@@ -336,7 +336,7 @@ async def export_context_tool(
 
                 result["metadata"] = {
                     "exported_at": datetime.now().isoformat(),
-                    "registry_url": client.config.url,
+                    "registry_url": client.config.public_url(),
                     "registry_name": client.config.name,
                     "export_version": __version__,
                     "registry_mode": "multi",
@@ -356,7 +356,7 @@ async def export_context_tool(
             return result
     except Exception as e:
         if mcp_context:
-            await mcp_context.error(f"Context export failed: {str(e)}")
+            await mcp_context.error(f"Context export failed: {public_error_message(e)}")
         return create_error_response(str(e), error_code="CONTEXT_EXPORT_FAILED", registry_mode=registry_mode)
 
 
@@ -536,7 +536,7 @@ async def export_global_tool(
 
                 result["metadata"] = {
                     "exported_at": datetime.now().isoformat(),
-                    "registry_url": client.config.url,
+                    "registry_url": client.config.public_url(),
                     "registry_name": client.config.name,
                     "export_version": __version__,
                     "registry_mode": "multi",
@@ -558,5 +558,5 @@ async def export_global_tool(
             return result
     except Exception as e:
         if mcp_context:
-            await mcp_context.error(f"Global export failed: {str(e)}")
+            await mcp_context.error(f"Global export failed: {public_error_message(e)}")
         return create_error_response(str(e), error_code="GLOBAL_EXPORT_FAILED", registry_mode=registry_mode)

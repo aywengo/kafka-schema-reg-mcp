@@ -34,6 +34,7 @@ except ImportError:
 
 from protocol_version import current_protocol_version
 from schema_definitions import get_tool_schema
+from schema_registry_common import public_error_message
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -245,7 +246,7 @@ def structured_output(tool_name: str, strict: bool = False, fallback_on_error: b
                 try:
                     result = await func(*args, **kwargs)
                 except Exception as e:
-                    logger.error(f"Tool {tool_name} execution failed: {str(e)}")
+                    logger.error(f"Tool {tool_name} execution failed: {public_error_message(e)}")
                     if strict:
                         raise
                     # Return error response in structured format
@@ -293,7 +294,7 @@ def structured_output(tool_name: str, strict: bool = False, fallback_on_error: b
                 try:
                     result = func(*args, **kwargs)
                 except Exception as e:
-                    logger.error(f"Tool {tool_name} execution failed: {str(e)}")
+                    logger.error(f"Tool {tool_name} execution failed: {public_error_message(e)}")
                     if strict:
                         raise
                     # Return error response in structured format
@@ -337,6 +338,17 @@ def structured_output(tool_name: str, strict: bool = False, fallback_on_error: b
     return decorator
 
 
+def _public_details(value: Any) -> Any:
+    """Remove credentials from strings nested in an error payload."""
+    if isinstance(value, str):
+        return public_error_message(value)
+    if isinstance(value, dict):
+        return {key: _public_details(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_public_details(item) for item in value]
+    return value
+
+
 def format_error_response(error_message: str, tool_name: str, error_code: Optional[str] = None) -> Dict[str, Any]:
     """
     Format an error response according to the error schema.
@@ -349,7 +361,7 @@ def format_error_response(error_message: str, tool_name: str, error_code: Option
     Returns:
         Formatted error response
     """
-    response = {"error": error_message, "tool": tool_name}
+    response = {"error": public_error_message(error_message), "tool": tool_name}
 
     if error_code:
         response["error_code"] = error_code
@@ -451,7 +463,7 @@ def create_error_response(
 ) -> Dict[str, Any]:
     """Create a standard error response."""
     response = {
-        "error": error,
+        "error": public_error_message(error),
         "registry_mode": registry_mode,
         "mcp_protocol_version": current_protocol_version(),
     }
@@ -460,7 +472,7 @@ def create_error_response(
         response["error_code"] = error_code
 
     if details:
-        response["details"] = details
+        response["details"] = _public_details(details)
 
     return response
 

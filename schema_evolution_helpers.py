@@ -18,7 +18,7 @@ from core_registry_tools import (
 )
 from elicitation import ElicitationManager
 from multi_step_elicitation import MultiStepElicitationManager
-from schema_registry_common import BaseRegistryManager
+from schema_registry_common import BaseRegistryManager, public_error_message
 from workflow_mcp_integration import _is_nullable_type, analyze_schema_changes
 
 logger = logging.getLogger(__name__)
@@ -154,7 +154,7 @@ async def evolve_schema_with_workflow(
         logger.error(f"Error starting schema evolution workflow: {str(e)}")
         return {
             "workflow_started": False,
-            "error": str(e),
+            "error": public_error_message(e),
             "changes_detected": len(changes),
             "has_breaking_changes": not is_compatible,
         }

@@ -53,6 +53,7 @@ from kafka_schema_registry_unified_mcp import (
 )
 from oauth_provider import advertised_grants, protected_resource_grant_metadata
 from protocol_version import DEFAULT_PROTOCOL_VERSION
+from schema_registry_common import public_error_message
 from tracing import asgi_middleware
 from tracing import configure as configure_tracing
 
@@ -237,7 +238,7 @@ class RemoteMCPMetrics:
                         "schemas": 0,
                         "contexts": 0,
                         "status": "error",
-                        "error": str(e),
+                        "error": public_error_message(e),
                     }
         except Exception as e:
             logger.warning(f"Failed to collect registry stats: {e}")
@@ -584,7 +585,7 @@ def _probe_registry_health(timeout: Optional[float] = None) -> tuple[dict, bool]
                 except Exception as e:
                     registry_health[registry_name] = {
                         "status": "error",
-                        "error": str(e),
+                        "error": public_error_message(e),
                     }
                     overall_healthy = False
     except Exception as e:
@@ -669,7 +670,7 @@ async def health_check(request):
             {
                 "status": "unhealthy",
                 "timestamp": datetime.now(timezone.utc).isoformat(),
-                "error": str(e),
+                "error": public_error_message(e),
                 "mcp_protocol_version": DEFAULT_PROTOCOL_VERSION,
                 "oauth_2_1_compliant": True,
             },
@@ -741,7 +742,7 @@ async def readiness_check(request):
         return JSONResponse(
             {
                 "status": "not_ready",
-                "error": str(e),
+                "error": public_error_message(e),
                 "mcp_protocol_version": DEFAULT_PROTOCOL_VERSION,
                 "oauth_2_1_compliant": True,
             },
@@ -1179,7 +1180,7 @@ async def jwks_endpoint(request):
                 "keys": [],
                 "mcp_protocol_version": DEFAULT_PROTOCOL_VERSION,
                 "oauth_2_1_compliant": False,
-                "error": str(e),
+                "error": public_error_message(e),
             },
             status_code=500,
             headers=security_headers,

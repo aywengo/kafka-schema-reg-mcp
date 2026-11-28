@@ -172,7 +172,7 @@ def test_registry_connection_tool(
         # Add registry configuration info (without sensitive data)
         result["registry_config"] = {
             "name": client.config.name,
-            "url": client.config.url,
+            "url": client.config.public_url(),
             "description": client.config.description,
             "viewonly": client.config.readonly,
             "has_authentication": bool(client.config.user and client.config.password),
@@ -276,7 +276,7 @@ async def test_all_registries_tool(registry_manager, registry_mode: str) -> Dict
                                 # Add registry configuration info
                                 test_result["registry_config"] = {
                                     "name": client.config.name,
-                                    "url": client.config.url,
+                                    "url": client.config.public_url(),
                                     "description": client.config.description,
                                     "viewonly": client.config.readonly,
                                     "has_authentication": bool(client.config.user and client.config.password),

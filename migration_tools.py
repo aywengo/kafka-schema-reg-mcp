@@ -20,7 +20,13 @@ from fastmcp.dependencies import Progress
 
 from protocol_version import current_protocol_version
 from resource_linking import add_links_to_response
-from schema_registry_common import ViewOnlyError
+from schema_registry_common import (
+    ViewOnlyError,
+    public_error_message,
+    redact_url_userinfo,
+    url_secret_values,
+    url_userinfo_flags,
+)
 from schema_validation import (
     create_error_response,
     structured_output,
@@ -161,7 +167,7 @@ async def migrate_schema_tool(
             # Handle confirmation required case
             await _safe_progress_call(progress, "set_message", "Migration requires user confirmation")
             migration_result = {
-                "error": str(e),
+                "error": public_error_message(e),
                 "error_type": "confirmation_required",
                 "confirmation_details": e.confirmation_details,
                 "user_prompt": (
@@ -225,7 +231,7 @@ async def migrate_schema_tool(
     except MigrationConfirmationRequired as e:
         # Handle confirmation required at the outer level - just return confirmation response
         return {
-            "error": str(e),
+            "error": public_error_message(e),
             "error_type": "confirmation_required",
             "confirmation_details": e.confirmation_details,
             "user_prompt": (
@@ -352,7 +358,7 @@ async def confirm_migration_without_ids_tool(
         return migration_result
 
     except Exception as e:
-        await _safe_progress_call(progress, "set_message", f"Migration failed: {str(e)}")
+        await _safe_progress_call(progress, "set_message", f"Migration failed: {public_error_message(e)}")
         return create_error_response(str(e), error_code="CONFIRMED_MIGRATION_FAILED", registry_mode=registry_mode)
 
 
@@ -455,11 +461,11 @@ def open_import_mode(client: Any, force: bool = False) -> str:
     except ViewOnlyError:
         raise
     except Exception as exc:
-        raise ImportModeUnavailable("Unexpected error setting IMPORT mode", str(exc)) from exc
+        raise ImportModeUnavailable("Unexpected error setting IMPORT mode", public_error_message(exc)) from exc
     if mode_response.status_code != 200:
         raise ImportModeUnavailable(
             "Cannot access target registry mode",
-            f"HTTP {mode_response.status_code}: {mode_response.text}",
+            public_error_message(f"HTTP {mode_response.status_code}: {mode_response.text}"),
         )
     previous = mode_response.json().get("mode", "READWRITE")
     if previous == "IMPORT":
@@ -480,10 +486,10 @@ def open_import_mode(client: Any, force: bool = False) -> str:
     except ViewOnlyError:
         raise
     except Exception as exc:
-        raise ImportModeUnavailable("Unexpected error setting IMPORT mode", str(exc)) from exc
+        raise ImportModeUnavailable("Unexpected error setting IMPORT mode", public_error_message(exc)) from exc
     if import_response.status_code != 200:
         logger.warning(f"Failed to set IMPORT mode: {import_response.text}.")
-        raise ImportModeUnavailable("Permission denied to set IMPORT mode", import_response.text)
+        raise ImportModeUnavailable("Permission denied to set IMPORT mode", public_error_message(import_response.text))
     logger.info("Target registry set to IMPORT mode")
     return previous
 
@@ -655,7 +661,7 @@ def _execute_schema_migration(
 
         except Exception as e:
             return {
-                "error": f"Failed to get source versions: {str(e)}",
+                "error": f"Failed to get source versions: {public_error_message(e)}",
                 "total_versions": 0,
                 "successful_migrations": 0,
                 "failed_migrations": 0,
@@ -699,7 +705,7 @@ def _execute_schema_migration(
                 if isinstance(exc, ImportModeUnavailable):
                     reason, detail = exc.reason, exc.detail
                 else:
-                    reason, detail = "Unexpected error setting IMPORT mode", str(exc)
+                    reason, detail = "Unexpected error setting IMPORT mode", public_error_message(exc)
                 logger.warning(f"Error setting IMPORT mode: {detail}.")
                 if not force_without_id_preservation:
                     raise MigrationConfirmationRequired(
@@ -877,7 +883,7 @@ def _execute_schema_migration(
                         {
                             "version": version,
                             "status": "failed",
-                            "error": f"Version migration error: {str(e)}",
+                            "error": f"Version migration error: {public_error_message(e)}",
                         }
                     )
 
@@ -905,13 +911,153 @@ def _execute_schema_migration(
     except Exception as e:
         logger.error(f"Error in _execute_schema_migration: {e}")
         return {
-            "error": f"Migration execution failed: {str(e)}",
+            "error": f"Migration execution failed: {public_error_message(e)}",
             "total_versions": 0,
             "successful_migrations": 0,
             "failed_migrations": 0,
             "skipped_migrations": 0,
             "dry_run": dry_run,
         }
+
+
+def _credential_text(value: object) -> str:
+    """Return a configured user or password only when it is a string."""
+    return value if isinstance(value, str) else ""
+
+
+def _append_named_secret(env_vars: list[str], secret_names: list[str], name: str) -> None:
+    """Pass one secret to Docker by name, never by value."""
+    env_vars.append(name)
+    secret_names.append(name)
+
+
+def _append_registry_credentials(
+    env_vars: list[str],
+    secret_names: list[str],
+    username_var: str,
+    password_var: str,
+    user: str,
+    password: str,
+    raw_url: str,
+    secret_values: set[str],
+) -> None:
+    """Add username and password env entries without secret values."""
+    url_has_user, url_has_password = url_userinfo_flags(raw_url)
+    if user and user not in secret_values:
+        env_vars.append(f"{username_var}={user}")
+    elif (user and user in secret_values) or (not user and url_has_user):
+        _append_named_secret(env_vars, secret_names, username_var)
+    if password or url_has_password:
+        _append_named_secret(env_vars, secret_names, password_var)
+
+
+def _export_instruction(secret_names: list[str]) -> str:
+    """Tell the operator to export secrets in their own shell."""
+    if len(secret_names) == 1:
+        listed = secret_names[0]
+    elif len(secret_names) == 2:
+        listed = f"{secret_names[0]} and {secret_names[1]}"
+    else:
+        listed = ", ".join(secret_names[:-1]) + f", and {secret_names[-1]}"
+    return f"Export {listed} in your shell before running the command."
+
+
+def _build_migrate_context_command(
+    source_url: str,
+    target_url: str,
+    source_user: str,
+    source_password: str,
+    target_user: str,
+    target_password: str,
+    context: str,
+    target_context: str,
+    dry_run: bool,
+    preserve_ids: bool,
+) -> tuple[str, list[str], list[str], str, str]:
+    """Build a docker command that does not contain registry passwords.
+
+    Password variables are passed by name (``-e SOURCE_PASSWORD``) so Docker
+    reads them from the operator's shell. Shown registry URLs have no userinfo.
+    """
+    secret_values = {value for value in (source_password, target_password) if value}
+    secret_values.update(url_secret_values(source_url))
+    secret_values.update(url_secret_values(target_url))
+    source_public = redact_url_userinfo(source_url)
+    target_public = redact_url_userinfo(target_url)
+    env_vars = [
+        f"SOURCE_SCHEMA_REGISTRY_URL={source_public}",
+        f"DEST_SCHEMA_REGISTRY_URL={target_public}",
+        "ENABLE_MIGRATION=true",
+        f"DRY_RUN={str(dry_run).lower()}",
+        f"PRESERVE_IDS={str(preserve_ids).lower()}",
+    ]
+    secret_names: list[str] = []
+    _append_registry_credentials(
+        env_vars,
+        secret_names,
+        "SOURCE_USERNAME",
+        "SOURCE_PASSWORD",
+        source_user,
+        source_password,
+        source_url,
+        secret_values,
+    )
+    _append_registry_credentials(
+        env_vars,
+        secret_names,
+        "DEST_USERNAME",
+        "DEST_PASSWORD",
+        target_user,
+        target_password,
+        target_url,
+        secret_values,
+    )
+    if context != ".":
+        env_vars.append(f"SOURCE_CONTEXT={context}")
+    if target_context != ".":
+        env_vars.append(f"DEST_CONTEXT={target_context}")
+    if preserve_ids:
+        env_vars.append("DEST_IMPORT_MODE=true")
+
+    docker_cmd_parts = ["docker run -it --rm"]
+    for env_var in env_vars:
+        docker_cmd_parts.append(f"-e {env_var}")
+    docker_cmd_parts.append("aywengo/kafka-schema-reg-migrator:latest")
+    docker_command = " \\\n  ".join(docker_cmd_parts)
+    return docker_command, env_vars, secret_names, source_public, target_public
+
+
+def _migrate_context_instructions(docker_command: str, secret_names: list[str]) -> list[str]:
+    """Operator steps. Secret values are not included."""
+    instructions: list[str] = []
+    if secret_names:
+        instructions.append(_export_instruction(secret_names))
+        instructions.append("")
+    run_flags = " ".join(f"-e {name}" for name in secret_names)
+    run_command = "docker run -it --rm --env-file .env"
+    if run_flags:
+        run_command = f"{run_command} {run_flags}"
+    run_command = f"{run_command} aywengo/kafka-schema-reg-migrator:latest"
+    instructions.extend(
+        [
+            "1. Copy and run the Docker command below:",
+            f"   {docker_command}",
+            "",
+            "2. Monitor the migration output in your terminal",
+            "",
+            "3. For more advanced options, see the documentation:",
+            "   https://github.com/aywengo/kafka-schema-reg-migrator/blob/main/docs/run-in-docker.md",
+            "",
+            "4. Alternative: Use an environment file for the non-secret variables:",
+            "   - Create a .env file with the name=value entries from env_variables",
+        ]
+    )
+    if secret_names:
+        instructions.append(
+            "   - Add " + " and ".join(secret_names) + " to that file yourself; their values are not included here"
+        )
+    instructions.append(f"   - Run: {run_command}")
+    return instructions
 
 
 @structured_output("migrate_context", fallback_on_error=True)
@@ -987,46 +1133,19 @@ async def migrate_context_tool(
         context = context or "."
         target_context = target_context or context
 
-        # Build environment variables for the docker command
-        env_vars = [
-            f"SOURCE_SCHEMA_REGISTRY_URL={source_client.config.url}",
-            f"DEST_SCHEMA_REGISTRY_URL={target_client.config.url}",
-            "ENABLE_MIGRATION=true",
-            f"DRY_RUN={str(dry_run).lower()}",
-            f"PRESERVE_IDS={str(preserve_ids).lower()}",
-        ]
-
-        # Add authentication if available
-        if source_client.config.user:
-            env_vars.append(f"SOURCE_USERNAME={source_client.config.user}")
-        if source_client.config.password:
-            env_vars.append(f"SOURCE_PASSWORD={source_client.config.password}")
-        if target_client.config.user:
-            env_vars.append(f"DEST_USERNAME={target_client.config.user}")
-        if target_client.config.password:
-            env_vars.append(f"DEST_PASSWORD={target_client.config.password}")
-
-        # Add context information
-        if context != ".":
-            env_vars.append(f"SOURCE_CONTEXT={context}")
-        if target_context != ".":
-            env_vars.append(f"DEST_CONTEXT={target_context}")
-
-        # Add import mode if preserving IDs
-        if preserve_ids:
-            env_vars.append("DEST_IMPORT_MODE=true")
-
-        # Build docker run command
-        docker_cmd_parts = ["docker run -it --rm"]
-
-        # Add environment variables
-        for env_var in env_vars:
-            docker_cmd_parts.append(f"-e {env_var}")
-
-        # Add the image
-        docker_cmd_parts.append("aywengo/kafka-schema-reg-migrator:latest")
-
-        docker_command = " \\\n  ".join(docker_cmd_parts)
+        docker_command, env_vars, secret_names, source_public, target_public = _build_migrate_context_command(
+            source_client.config.url,
+            target_client.config.url,
+            _credential_text(source_client.config.user),
+            _credential_text(source_client.config.password),
+            _credential_text(target_client.config.user),
+            _credential_text(target_client.config.password),
+            context,
+            target_context,
+            dry_run,
+            preserve_ids,
+        )
+        instructions = _migrate_context_instructions(docker_command, secret_names)
 
         result = {
             "message": "Context migration requires the external kafka-schema-reg-migrator tool",
@@ -1041,12 +1160,12 @@ async def migrate_context_tool(
             "migration_details": {
                 "source": {
                     "registry": source_registry,
-                    "url": source_client.config.url,
+                    "url": source_public,
                     "context": context,
                 },
                 "target": {
                     "registry": target_registry,
-                    "url": target_client.config.url,
+                    "url": target_public,
                     "context": target_context,
                 },
                 "options": {
@@ -1056,19 +1175,7 @@ async def migrate_context_tool(
                 },
             },
             "docker_command": docker_command,
-            "instructions": [
-                "1. Copy and run the Docker command below:",
-                f"   {docker_command}",
-                "",
-                "2. Monitor the migration output in your terminal",
-                "",
-                "3. For more advanced options, see the documentation:",
-                "   https://github.com/aywengo/kafka-schema-reg-migrator/blob/main/docs/run-in-docker.md",
-                "",
-                "4. Alternative: Use environment file approach:",
-                "   - Create a .env file with the environment variables",
-                "   - Run: docker run -it --rm --env-file .env aywengo/kafka-schema-reg-migrator:latest",
-            ],
+            "instructions": instructions,
             "env_variables": env_vars,
             "warnings": [
                 "⚠️  This will use an external Docker container for migration",
@@ -1104,5 +1211,7 @@ async def migrate_context_tool(
         return result
 
     except Exception as e:
-        await _safe_progress_call(progress, "set_message", f"Failed to generate migration guide: {str(e)}")
+        await _safe_progress_call(
+            progress, "set_message", f"Failed to generate migration guide: {public_error_message(e)}"
+        )
         return create_error_response(str(e), error_code="CONTEXT_MIGRATION_FAILED", registry_mode=registry_mode)
