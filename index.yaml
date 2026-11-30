@@ -5,6 +5,32 @@ entries:
       category: Infrastructure
       licenses: MIT
     apiVersion: v2
+    appVersion: 3.3.0
+    created: "2026-11-30T22:35:57.74978048Z"
+    description: A Helm chart for Kafka Schema Registry MCP Server with OAuth2 authentication
+    digest: 4a91e2782ead5881be1e84dce0fa7da94ce8a0839f240fba85de7d6b70e653ab
+    home: https://github.com/aywengo/kafka-schema-reg-mcp
+    icon: https://kafka.apache.org/images/apache-kafka.png
+    keywords:
+    - kafka
+    - schema-registry
+    - mcp
+    - claude
+    - oauth2
+    maintainers:
+    - email: your-email@example.com
+      name: aywengo
+    name: kafka-schema-registry-mcp
+    sources:
+    - https://github.com/aywengo/kafka-schema-reg-mcp
+    type: application
+    urls:
+    - https://github.com/aywengo/kafka-schema-reg-mcp/releases/download/kafka-schema-registry-mcp-3.3.0/kafka-schema-registry-mcp-3.3.0.tgz
+    version: 3.3.0
+  - annotations:
+      category: Infrastructure
+      licenses: MIT
+    apiVersion: v2
     appVersion: 3.2.0
     created: "2026-11-15T16:24:46.152759651Z"
     description: A Helm chart for Kafka Schema Registry MCP Server with OAuth2 authentication
@@ -604,9 +630,9 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 2.0.0-rc5
-    created: "2025-06-19T15:20:55.896664524Z"
+    created: "2025-06-19T15:32:52.365243566Z"
     description: A Helm chart for Kafka Schema Registry MCP Server with OAuth2 authentication
-    digest: 8c6e8325c1caeef80efea8be6590a408f342f1cb136d9023ab25994da5da5d94
+    digest: a6cc57c353b633b36efff2e7981235efceeb481e8668c48bb7237aa64f70d17f
     home: https://github.com/aywengo/kafka-schema-reg-mcp
     icon: https://kafka.apache.org/images/apache-kafka.png
     keywords:
@@ -630,9 +656,9 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 2.0.0-rc5
-    created: "2025-06-19T15:32:52.365243566Z"
+    created: "2025-06-19T15:20:55.896664524Z"
     description: A Helm chart for Kafka Schema Registry MCP Server with OAuth2 authentication
-    digest: a6cc57c353b633b36efff2e7981235efceeb481e8668c48bb7237aa64f70d17f
+    digest: 8c6e8325c1caeef80efea8be6590a408f342f1cb136d9023ab25994da5da5d94
     home: https://github.com/aywengo/kafka-schema-reg-mcp
     icon: https://kafka.apache.org/images/apache-kafka.png
     keywords:
@@ -729,4 +755,4 @@ entries:
     urls:
     - kafka-schema-registry-mcp-2.0.0-rc2.tgz
     version: 2.0.0-rc2
-generated: "2026-11-15T16:24:46.153261533Z"
+generated: "2026-11-30T22:35:57.750219778Z"
