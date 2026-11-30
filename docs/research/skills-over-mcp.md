@@ -8,10 +8,10 @@
 > [M3](https://github.com/aywengo/kafka-schema-reg-mcp/issues/232) ·
 > [M4](https://github.com/aywengo/kafka-schema-reg-mcp/issues/233)).
 >
-> **Implementation update (PR #235):** `requires-python>=3.11`, FastMCP 4.2.6,
-> and the five playbooks are on `feat/skills-over-mcp`. Sections below keep
-> investigation-time evidence unless marked. Unlisted `skills/get` across
-> editions is **deferred** (list and get share `skills_for(edition)`).
+> **Implementation update (PR #235 / #236):** `requires-python>=3.11`, FastMCP
+> 4.2.6, and the five playbooks are on `main`. Unlisted `skills/get` uses
+> `EditionSkillCatalogProvider` (load all; list by edition). Sections below keep
+> investigation-time evidence unless marked.
 
 ## Verdict
 
@@ -39,7 +39,7 @@
 - **stdio:** [`kafka_schema_registry_unified_mcp.py`](../../kafka_schema_registry_unified_mcp.py) calls `mcp.run()` with no transport arg (FastMCP default stdio).
 - **streamable HTTP:** [`remote-mcp-server.py`](../../remote-mcp-server.py) forces `transport="streamable-http"` on `MCP_PATH` (default `/mcp`). Helm uses the same.
 - **Auth:** [`oauth_provider.py`](../../oauth_provider.py) `get_fastmcp_config` sets `auth` to `OAuth21BearerAuthProvider` when `ENABLE_AUTH` is on. [`edition_gate.py`](../../edition_gate.py) attaches `require_scopes` to tools and `read` to resources registered through `EditionGate.resource`. After PR #235, skill resources are gated by `AuthMiddleware(auth=skill_resource_scopes)` instead of that decorator.
-- **Providers / mount / proxy:** At investigation there were no FastMCP skill providers. PR #235 adds `SkillCatalogProvider`. [`fleet.py`](../../fleet.py) `FrontRouter` still dispatches **tool calls** only; it does not proxy `skills/list` or `skills/get`.
+- **Providers / mount / proxy:** At investigation there were no FastMCP skill providers. PR #235 adds skills; #236 uses `EditionSkillCatalogProvider` (subclass of `SkillCatalogProvider`). [`fleet.py`](../../fleet.py) `FrontRouter` still dispatches **tool calls** only; it does not proxy `skills/list` or `skills/get`.
 
 ### Protocol revision
 

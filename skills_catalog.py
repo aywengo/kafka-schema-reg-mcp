@@ -1,19 +1,22 @@
 """Agent Skills (SEP-2640) catalog for the Schema Registry MCP server.
 
-Skills are static playbooks under ``skills/<name>/SKILL.md``. The active
-``MCP_EDITION`` chooses which folders are loaded. When auth is on,
-``skill_resource_scopes`` gates ``skill://`` reads so a token without the
-matching scope does not see the playbook in ``skills/list`` or
-``resources/read``.
+Skills are static playbooks under ``skills/<name>/SKILL.md``. All skills load
+into the process; ``MCP_EDITION`` chooses which appear in ``skills/list``.
+``skills/get`` and ``resources/read`` can still fetch a skill omitted from the
+listing (subject to ``skill_resource_scopes`` when auth is on).
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from fastmcp import Skill
 from fastmcp.server.auth import AuthContext
+from fastmcp.skills.models import MCPSkill
 from fastmcp.skills.provider import SkillCatalogProvider
+from mcp.server.context import ServerRequestContext
 
 from edition import Edition
 
@@ -29,7 +32,7 @@ SKILL_SCOPES: dict[str, str] = {
     "safe-cleanup": "admin",
 }
 
-# Lowest edition that registers the skill.
+# Lowest edition that lists the skill in ``skills/list``.
 SKILL_EDITIONS: dict[str, Edition] = {
     "registry-health": Edition.VIEWER,
     "schema-evolution": Edition.EDITOR,
@@ -40,12 +43,12 @@ SKILL_EDITIONS: dict[str, Edition] = {
 
 
 def skills_for(edition: Edition) -> list[str]:
-    """Return skill folder names registered for ``edition``."""
+    """Return skill folder names listed for ``edition``."""
     return sorted(name for name, minimum in SKILL_EDITIONS.items() if minimum <= edition)
 
 
 def load_skills(edition: Edition) -> list[Skill]:
-    """Load authored skills for the active edition from disk."""
+    """Load authored skills for ``edition`` from disk (list membership only)."""
     loaded: list[Skill] = []
     for name in skills_for(edition):
         path = SKILLS_ROOT / name
@@ -55,9 +58,26 @@ def load_skills(edition: Edition) -> list[Skill]:
     return loaded
 
 
+def load_all_skills() -> list[Skill]:
+    """Load every authored skill from disk (for get/read of unlisted skills)."""
+    return load_skills(Edition.ADMIN)
+
+
+class EditionSkillCatalogProvider(SkillCatalogProvider):
+    """Serve all skills; filter ``skills/list`` to the active edition."""
+
+    def __init__(self, edition: Edition) -> None:
+        super().__init__(load_all_skills())
+        self._listed = frozenset(skills_for(edition))
+
+    async def _list_skill_entries(self, context: ServerRequestContext[Any, Any]) -> Sequence[MCPSkill]:
+        entries = await super()._list_skill_entries(context)
+        return [entry for entry in entries if entry.frontmatter.name in self._listed]
+
+
 def build_skills_provider(edition: Edition) -> SkillCatalogProvider:
-    """Return a FastMCP provider that serves the edition's skills."""
-    return SkillCatalogProvider(load_skills(edition))
+    """Return a provider that lists by edition but loads all skills for get."""
+    return EditionSkillCatalogProvider(edition)
 
 
 def _skill_name_from_uri(uri: str) -> str | None:
