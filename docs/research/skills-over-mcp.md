@@ -1,12 +1,17 @@
 # Skills over MCP (SEP-2640) — investigation
 
-> Date: 2026-11-29. Investigation only. No runtime change in this pass.
+> Date: 2026-11-29. Investigation note.
 > Companion: [v3.3 roadmap](../v3.3-roadmap.md).
 > Tracker: [#229](https://github.com/aywengo/kafka-schema-reg-mcp/issues/229)
 > ([M1](https://github.com/aywengo/kafka-schema-reg-mcp/issues/230) ·
 > [M2](https://github.com/aywengo/kafka-schema-reg-mcp/issues/231) ·
 > [M3](https://github.com/aywengo/kafka-schema-reg-mcp/issues/232) ·
 > [M4](https://github.com/aywengo/kafka-schema-reg-mcp/issues/233)).
+>
+> **Implementation update (PR #235):** `requires-python>=3.11`, FastMCP 4.2.6,
+> and the five playbooks are on `feat/skills-over-mcp`. Sections below keep
+> investigation-time evidence unless marked. Unlisted `skills/get` across
+> editions is **deferred** (list and get share `skills_for(edition)`).
 
 ## Verdict
 
@@ -24,19 +29,21 @@
 
 | Pin / lock | Value | Evidence |
 |---|---|---|
-| `pyproject.toml` | `fastmcp[tasks]>=4.1,<5`, `fastmcp-tasks>=4.1,<5`, `mcp>=2.2,<3`, `requires-python>=3.10` | [`pyproject.toml`](../../pyproject.toml) |
-| `uv.lock` | `fastmcp` / `fastmcp-slim` / `fastmcp-tasks` **4.1.3** (2026-10-20), `mcp` **2.3.0** (2026-10-02) | [`uv.lock`](../../uv.lock) |
+| `pyproject.toml` (at investigation) | `fastmcp[tasks]>=4.1,<5`, `fastmcp-tasks>=4.1,<5`, `mcp>=2.2,<3`, `requires-python>=3.10` | Pre-#235 snapshot |
+| `pyproject.toml` (after PR #235) | `fastmcp[tasks]>=4.2.6,<4.3`, `fastmcp-tasks>=4.2.6,<4.3`, `requires-python>=3.11` | [`pyproject.toml`](../../pyproject.toml) |
+| `uv.lock` (at investigation) | `fastmcp` / `fastmcp-slim` / `fastmcp-tasks` **4.1.3** (2026-10-20), `mcp` **2.3.0** (2026-10-02) | Pre-#235 |
+| `uv.lock` (after PR #235) | `fastmcp` **4.2.6**, `pydocket` **0.33.1**, `mcp` **2.3.0** | [`uv.lock`](../../uv.lock) |
 
 ### Transport, auth, composition
 
 - **stdio:** [`kafka_schema_registry_unified_mcp.py`](../../kafka_schema_registry_unified_mcp.py) calls `mcp.run()` with no transport arg (FastMCP default stdio).
 - **streamable HTTP:** [`remote-mcp-server.py`](../../remote-mcp-server.py) forces `transport="streamable-http"` on `MCP_PATH` (default `/mcp`). Helm uses the same.
-- **Auth:** [`oauth_provider.py`](../../oauth_provider.py) `get_fastmcp_config` sets `auth` to `OAuth21BearerAuthProvider` when `ENABLE_AUTH` is on. [`edition_gate.py`](../../edition_gate.py) attaches `require_scopes` to tools and `read` to resources registered through `EditionGate.resource`. Provider-registered skill resources do **not** go through that decorator today.
-- **Providers / mount / proxy:** no FastMCP `providers=`, `add_provider`, or MCP `mount`. [`fleet.py`](../../fleet.py) `FrontRouter` dispatches **tool calls** to shards. It does not proxy `skills/list` or `skills/get`.
+- **Auth:** [`oauth_provider.py`](../../oauth_provider.py) `get_fastmcp_config` sets `auth` to `OAuth21BearerAuthProvider` when `ENABLE_AUTH` is on. [`edition_gate.py`](../../edition_gate.py) attaches `require_scopes` to tools and `read` to resources registered through `EditionGate.resource`. After PR #235, skill resources are gated by `AuthMiddleware(auth=skill_resource_scopes)` instead of that decorator.
+- **Providers / mount / proxy:** At investigation there were no FastMCP skill providers. PR #235 adds `SkillCatalogProvider`. [`fleet.py`](../../fleet.py) `FrontRouter` still dispatches **tool calls** only; it does not proxy `skills/list` or `skills/get`.
 
 ### Protocol revision
 
-[`protocol_version.py`](../../protocol_version.py) sets `DEFAULT_PROTOCOL_VERSION = "2026-07-28"`. Changelog `3.0.0-rc.1` states one process serves `2026-07-28` and `2025-11-25` and no longer installs its own protocol-version middleware. **We already support `2026-07-28`.** We do not declare `io.modelcontextprotocol/skills` today.
+[`protocol_version.py`](../../protocol_version.py) sets `DEFAULT_PROTOCOL_VERSION = "2026-07-28"`. Changelog `3.0.0-rc.1` states one process serves `2026-07-28` and `2025-11-25` and no longer installs its own protocol-version middleware. **We already support `2026-07-28`.** At investigation time we did not declare `io.modelcontextprotocol/skills`; PR #235 adds the provider.
 
 [`tracing.py`](../../tracing.py) `TraceContextMiddleware` reads `traceparent` only. It does not rewrite `mcp-protocol-version` or `Authorization`.
 
@@ -50,7 +57,7 @@
 
 | Change | Impact | Source |
 |---|---|---|
-| Python **3.11+** | On 3.10, installers stay on 4.1.x. Raise `requires-python`. CI already uses 3.11; Docker image is `python:3.14`. AGENTS.md still says 3.10. | [#6377](https://github.com/PrefectHQ/fastmcp/pull/6377), upgrade guide |
+| Python **3.11+** | On 3.10, installers stay on 4.1.x. Raise `requires-python`. CI already uses 3.11; Docker image is `python:3.14`. Done in PR #235 (`AGENTS.md` updated). | [#6377](https://github.com/PrefectHQ/fastmcp/pull/6377), upgrade guide |
 | 4.1 skills API deprecated, removed in 4.3 | We do not import `fastmcp.server.providers.skills`. No migration of our code. | [PR 6280](https://github.com/PrefectHQ/fastmcp/pull/6280) |
 | Authlib no longer installed with FastMCP (4.2.6) | We do not import `authlib`. | [v4.2.6](https://github.com/PrefectHQ/fastmcp/releases/tag/v4.2.6) |
 | `fastmcp-tasks` needs `pydocket>=0.29.1` (4.2.3) | We floor `pydocket>=0.26.0` today. Raise with the bump. | changelog 4.2.3 |

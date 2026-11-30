@@ -134,6 +134,61 @@ def test_skill_resource_scopes_enforces_skill_scope() -> None:
     assert skill_resource_scopes(AuthContext(token=None, component=_Component())) is False
 
 
+def test_skill_resource_scopes_needs_expanded_admin_for_viewer_skill() -> None:
+    """skill_resource_scopes does not expand scopes; live JWTs are expanded first.
+
+    An admin-only token (claim not yet expanded) cannot read registry-health.
+    After expand_scope_set (as load_access_token does), admin includes read.
+    """
+    from fastmcp.server.auth import AccessToken
+    from fastmcp.utilities.authorization import AuthContext
+
+    from oauth_provider import expand_scope_set, scope_list
+
+    class _Health:
+        uri = "skill://registry-health/SKILL.md"
+
+    class _AdminPlaybook:
+        uri = "skill://disaster-recovery/SKILL.md"
+
+    unexpanded = AccessToken(token="t", client_id="c", scopes=["admin"], expires_at=None)
+    expanded = AccessToken(
+        token="t",
+        client_id="c",
+        scopes=scope_list(expand_scope_set(["admin"])),
+        expires_at=None,
+    )
+    assert "read" not in set(unexpanded.scopes)
+    assert "read" in set(expanded.scopes)
+
+    assert skill_resource_scopes(AuthContext(token=unexpanded, component=_Health())) is False
+    assert skill_resource_scopes(AuthContext(token=unexpanded, component=_AdminPlaybook())) is True
+    assert skill_resource_scopes(AuthContext(token=expanded, component=_Health())) is True
+    assert skill_resource_scopes(AuthContext(token=expanded, component=_AdminPlaybook())) is True
+
+
+def test_skill_resource_scopes_write_token_matrix() -> None:
+    from fastmcp.server.auth import AccessToken
+    from fastmcp.utilities.authorization import AuthContext
+
+    from oauth_provider import expand_scope_set, scope_list
+
+    class _Evolution:
+        uri = "skill://schema-evolution/SKILL.md"
+
+    class _Cleanup:
+        uri = "skill://safe-cleanup/SKILL.md"
+
+    write = AccessToken(
+        token="t",
+        client_id="c",
+        scopes=scope_list(expand_scope_set(["write"])),
+        expires_at=None,
+    )
+    assert skill_resource_scopes(AuthContext(token=write, component=_Evolution())) is True
+    assert skill_resource_scopes(AuthContext(token=write, component=_Cleanup())) is False
+
+
 @pytest.mark.parametrize(
     "edition,expected",
     [

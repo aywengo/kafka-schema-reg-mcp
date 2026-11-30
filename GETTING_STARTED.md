@@ -24,9 +24,9 @@ Before you begin, ensure you have the following installed:
 
 ### Required
 
-- **Python 3.10+** (project requires 3.10, CI uses 3.11)
+- **Python 3.11+** (project requires 3.11; FastMCP 4.2 requires it. CI uses 3.11)
   ```bash
-  python3 --version  # Should show 3.10.0 or higher
+  python3 --version  # Should show 3.11.0 or higher
   ```
 
 - **Docker Desktop** (for running tests)

@@ -372,6 +372,7 @@ state sealed by `FastMCP(request_state_security=RequestStateSecurity(...))` and 
   consolidate on `httpx.AsyncClient` where the migration touches a module anyway.
 - Python floor stays `>=3.10` unless FastMCP 4 or SDK 2 require 3.11; record the outcome in
   `pyproject.toml` and the Dockerfile (currently `python:3.14-slim-bookworm`).
+  **Follow-up:** Skills over MCP (v3.3 / FastMCP 4.2) raised the floor to `>=3.11`.
 - `scripts/check-deps-parity.py` keeps `requirements.txt` aligned.
 
 ### 3.3 Server changes
@@ -577,7 +578,8 @@ Implemented on `release/3.0`:
 
 - Dependencies: `fastmcp[tasks]>=4.1,<5`, `fastmcp-tasks>=4.1,<5`,
   `pydocket>=0.26`, `mcp>=2.2,<3`; `uv.lock` upgraded (FastMCP 4.1.3, MCP 2.3.0).
-  Python floor stays 3.10; `httpx2` resolves to 2.14 on 3.10 and 2.16 on 3.11+.
+  Python floor stayed 3.10 for v3.0; v3.3 (FastMCP 4.2 skills) later requires 3.11+.
+  `httpx2` resolves to 2.14 on 3.10 and 2.16 on 3.11+.
 - `TasksExtension` registered at startup; `TASKS_BACKEND=memory|redis` and
   `TASKS_BACKEND_URL` select the docket backend.
 - Protocol middleware removed. `server/discover` and legacy `initialize` both
@@ -897,7 +899,7 @@ The four post-3.0 candidates shipped in [3.1.0](../CHANGELOG.md). Design and exi
 | `config-examples/claude_desktop_viewonly_config.json` | `VIEWONLY=true` on full server | Replaced by `claude_desktop_viewer_config.json` (viewer edition) |
 | Helm | `image.tag` only | `edition` value selects tag and env |
 | Single/multi registry auto-detection | Unchanged | Unchanged |
-| Python | 3.10+ | 3.10+ (3.11+ if forced by FastMCP 4; recorded in M1) |
+| Python | 3.10+ | 3.10+ in v3.0; **3.11+ from v3.3** (FastMCP 4.2 skills) |
 
 ---
 
