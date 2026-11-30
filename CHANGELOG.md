@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-11-30
+
+Agent Skills over MCP (SEP-2640) on FastMCP 4.2.6. Editions remain 40 / 43 / 68
+tools; the task backend and the Schema Registry HTTP client are unchanged.
+
 ### Added
 
 - **Skills over MCP (SEP-2640).** The server advertises

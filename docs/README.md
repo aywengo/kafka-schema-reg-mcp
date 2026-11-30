@@ -4,10 +4,10 @@ Welcome to the Kafka Schema Registry MCP Server v3.2+ documentation! This folder
 
 ## 🤖 **MCP Implementation Overview**
 
-This project uses **FastMCP 4.1+** on **MCP Python SDK 2** for **MCP 2026-07-28** compliance, while still serving `2025-11-25` clients from the same process. It integrates with Claude Desktop and other MCP clients. Users interact with schema management through natural language commands.
+This project uses **FastMCP 4.2+** on **MCP Python SDK 2** for **MCP 2026-07-28** compliance, while still serving `2025-11-25` clients from the same process. It integrates with Claude Desktop and other MCP clients. Users interact with schema management through natural language commands.
 
 ### **Key MCP Features:**
-- ✅ **FastMCP 4.1+ / MCP SDK 2**: Dual-era protocol negotiation in one process
+- ✅ **FastMCP 4.2+ / MCP SDK 2**: Dual-era protocol negotiation in one process; Agent Skills (SEP-2640)
 - ✅ **MCP 2026-07-28 Compliance**: Modern sessionless protocol with `2025-11-25` fallback
 - ✅ **Three editions**: `viewer` (40 tools), `editor` (43) and `admin` (68) from one codebase
 - ✅ **Enhanced Authentication**: OAuth 2.1 discovery with scope-based tool permissions
@@ -105,9 +105,14 @@ Design and implementation record for 3.1.0:
 
 ---
 
-## 🎉 What's New in v3.2.0 (Latest)
+## 🎉 What's New in v3.3.0 (Latest)
 
-### **🩺 Insights, DR objectives, tracing**
+### **🧰 Skills over MCP**
+- SEP-2640 playbooks as `skill://` resources on FastMCP 4.2.6 (Python 3.11+)
+- Edition and OAuth scope filter the catalog; tool editions stay 40 / 43 / 68
+- Host notes: [ide-integration.md](ide-integration.md); design: [v3.3-roadmap.md](v3.3-roadmap.md)
+
+### **v3.2.0: Insights, DR objectives, tracing**
 - `get_registry_insights` reports a registry's current state and findings. Editions are 40 / 43 / 68 tools
 - `guided_disaster_recovery` plans from RPO, RTO and scenarios and returns a runbook
 - HTTP trace context continues into the tool span
@@ -331,7 +336,7 @@ When contributing to the MCP implementation documentation:
 2. **MCP Tools Reference**: Include comprehensive tool examples and usage patterns
 3. **Deployment**: Provide MCP-specific configuration and troubleshooting
 4. **Claude Desktop Integration**: Document best practices for AI-assisted workflows
-5. **Version Updates**: Keep version references current (latest: v3.2.0)
+5. **Version Updates**: Keep version references current (latest: v3.3.0)
 
 ---
 
