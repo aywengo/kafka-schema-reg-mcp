@@ -17,6 +17,8 @@ from skills_catalog import (
     SKILL_EDITIONS,
     SKILL_SCOPES,
     _skill_name_from_uri,
+    build_skills_provider,
+    load_all_skills,
     load_skills,
     skill_resource_scopes,
     skills_for,
@@ -90,11 +92,49 @@ async def main():
 asyncio.run(main())
 """
 
+UNLISTED_GET_CODE = """
+import asyncio, hashlib, json
+from fastmcp import Client
+from fastmcp.skills import SkillsClientExtension
+import kafka_schema_registry_unified_mcp as m
+
+async def main():
+    async with Client(m.mcp, extensions=[SkillsClientExtension()]) as c:
+        listed = []
+        for s in await c.list_skills():
+            fm = s.frontmatter
+            if hasattr(fm, "model_dump"):
+                listed.append(fm.model_dump().get("name"))
+            elif isinstance(fm, dict):
+                listed.append(fm.get("name"))
+            else:
+                listed.append(getattr(fm, "name", None))
+        uri = "skill://schema-evolution/SKILL.md"
+        entry = await c.get_skill(uri)
+        resources = entry.resources if isinstance(entry.resources, list) else []
+        skill_md = next(r for r in resources if str(r.uri).endswith("SKILL.md"))
+        served = await c.read_resource(uri)
+        text = served[0].text if hasattr(served[0], "text") else str(served[0])
+        body = text.encode("utf-8")
+        digest = skill_md.digest.split(":", 1)[-1]
+        print(json.dumps({
+            "listed": sorted(n for n in listed if n),
+            "got": entry.frontmatter.name if hasattr(entry.frontmatter, "name") else None,
+            "match": digest == hashlib.sha256(body).hexdigest() and skill_md.size == len(body),
+        }))
+asyncio.run(main())
+"""
+
 
 def test_skills_for_editions() -> None:
     assert skills_for(Edition.VIEWER) == ["registry-health"]
     assert skills_for(Edition.EDITOR) == ["registry-health", "schema-evolution"]
     assert set(skills_for(Edition.ADMIN)) == set(SKILL_EDITIONS)
+
+
+def test_load_all_skills_covers_catalog() -> None:
+    assert {s.name for s in load_all_skills()} == set(SKILL_EDITIONS)
+    assert len(load_skills(Edition.VIEWER)) == 1
 
 
 def test_skill_scope_table_covers_editions() -> None:
@@ -204,16 +244,39 @@ def _skill_names(skills: list[object]) -> list[str]:
     return sorted(name for name in names if name)
 
 
+def _http_skills_client(app: Any, token: str | None = None) -> Any:
+    import httpx
+    from fastmcp import Client
+    from fastmcp.client.transports.http import StreamableHttpTransport
+    from fastmcp.skills import SkillsClientExtension
+
+    asgi = httpx.ASGITransport(app=app)
+
+    def factory(**kwargs: Any) -> httpx.AsyncClient:
+        kwargs.pop("auth", None)
+        headers = dict(kwargs.pop("headers", None) or {})
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
+        return httpx.AsyncClient(
+            transport=asgi,
+            base_url="http://test",
+            headers=headers,
+            **kwargs,
+        )
+
+    transport = StreamableHttpTransport(
+        "http://test/mcp",
+        httpx_client_factory=factory,
+    )
+    return Client(transport, extensions=[SkillsClientExtension()])
+
+
 @pytest.mark.asyncio
 async def test_list_skills_with_bearer_tokens() -> None:
     """M3 exit: skills/list with auth on for read vs expanded admin tokens."""
-    import httpx
-    from fastmcp import Client, FastMCP
-    from fastmcp.client.transports.http import StreamableHttpTransport
+    from fastmcp import FastMCP
     from fastmcp.server.auth import StaticTokenVerifier
     from fastmcp.server.middleware import AuthMiddleware
-    from fastmcp.skills import SkillsClientExtension
-    from fastmcp.skills.provider import SkillCatalogProvider
 
     from oauth_provider import expand_scope_set, scope_list
 
@@ -231,43 +294,68 @@ async def test_list_skills_with_bearer_tokens() -> None:
     mcp = FastMCP(
         "skills-auth-list",
         auth=verifier,
-        providers=[SkillCatalogProvider(load_skills(Edition.ADMIN))],
+        providers=[build_skills_provider(Edition.ADMIN)],
     )
     mcp.add_middleware(AuthMiddleware(auth=skill_resource_scopes))
     app = mcp.http_app(path="/mcp", transport="streamable-http", json_response=True)
 
-    async def list_with(token: str) -> list[str]:
-        asgi = httpx.ASGITransport(app=app)
+    async with app.router.lifespan_context(app):
+        async with _http_skills_client(app, "read-token") as client:
+            assert _skill_names(await client.list_skills()) == ["registry-health"]
+        async with _http_skills_client(app, "admin-token") as client:
+            assert _skill_names(await client.list_skills()) == [
+                "cross-registry-migration",
+                "disaster-recovery",
+                "registry-health",
+                "safe-cleanup",
+                "schema-evolution",
+            ]
+        # StaticTokenVerifier does not expand; mirrors a claim before load_access_token.
+        async with _http_skills_client(app, "admin-claim-only") as client:
+            assert "registry-health" not in _skill_names(await client.list_skills())
 
-        def factory(**kwargs: Any) -> httpx.AsyncClient:
-            kwargs.pop("auth", None)
-            headers = dict(kwargs.pop("headers", None) or {})
-            headers["Authorization"] = f"Bearer {token}"
-            return httpx.AsyncClient(
-                transport=asgi,
-                base_url="http://test",
-                headers=headers,
-                **kwargs,
-            )
 
-        transport = StreamableHttpTransport(
-            "http://test/mcp",
-            httpx_client_factory=factory,
-        )
-        async with Client(transport, extensions=[SkillsClientExtension()]) as client:
-            return _skill_names(await client.list_skills())
+@pytest.mark.asyncio
+async def test_unlisted_get_with_auth_scopes() -> None:
+    """Viewer lists one skill; get of others still obeys OAuth scopes."""
+    from fastmcp import FastMCP
+    from fastmcp.server.auth import StaticTokenVerifier
+    from fastmcp.server.middleware import AuthMiddleware
+
+    from oauth_provider import expand_scope_set, scope_list
+
+    verifier = StaticTokenVerifier(
+        tokens={
+            "read-token": {
+                "client_id": "reader",
+                "scopes": scope_list(expand_scope_set(["read"])),
+            },
+            "admin-token": {
+                "client_id": "admin",
+                "scopes": scope_list(expand_scope_set(["admin"])),
+            },
+        },
+    )
+    mcp = FastMCP(
+        "skills-unlisted-auth",
+        auth=verifier,
+        providers=[build_skills_provider(Edition.VIEWER)],
+    )
+    mcp.add_middleware(AuthMiddleware(auth=skill_resource_scopes))
+    app = mcp.http_app(path="/mcp", transport="streamable-http", json_response=True)
 
     async with app.router.lifespan_context(app):
-        assert await list_with("read-token") == ["registry-health"]
-        assert await list_with("admin-token") == [
-            "cross-registry-migration",
-            "disaster-recovery",
-            "registry-health",
-            "safe-cleanup",
-            "schema-evolution",
-        ]
-        # StaticTokenVerifier does not expand; mirrors a claim before load_access_token.
-        assert "registry-health" not in await list_with("admin-claim-only")
+        async with _http_skills_client(app, "read-token") as client:
+            assert _skill_names(await client.list_skills()) == ["registry-health"]
+            health = await client.get_skill("skill://registry-health/SKILL.md")
+            assert health.frontmatter.name == "registry-health"
+            with pytest.raises(Exception):
+                await client.get_skill("skill://disaster-recovery/SKILL.md")
+
+        async with _http_skills_client(app, "admin-token") as client:
+            assert _skill_names(await client.list_skills()) == ["registry-health"]
+            entry = await client.get_skill("skill://disaster-recovery/SKILL.md")
+            assert entry.frontmatter.name == "disaster-recovery"
 
 
 @pytest.mark.parametrize(
@@ -292,6 +380,15 @@ def test_list_skills_by_edition(edition: str, expected: list[str]) -> None:
     assert result.returncode == 0, result.stderr[-3000:]
     names = json.loads(result.stdout.strip().splitlines()[-1])
     assert names == expected
+
+
+def test_viewer_get_skill_omitted_from_listing() -> None:
+    result = _run(UNLISTED_GET_CODE, {"MCP_EDITION": "viewer"})
+    assert result.returncode == 0, result.stderr[-3000:]
+    payload = json.loads(result.stdout.strip().splitlines()[-1])
+    assert payload["listed"] == ["registry-health"]
+    assert payload["got"] == "schema-evolution"
+    assert payload["match"] is True
 
 
 def test_skill_manifest_digest_matches_bytes() -> None:
