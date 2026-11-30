@@ -26,6 +26,17 @@ from skills_catalog import (
 
 ROOT = Path(__file__).resolve().parent.parent
 
+ADMIN_LISTED_SKILLS = [
+    "compatibility-governance",
+    "context-promotion",
+    "cross-registry-migration",
+    "disaster-recovery",
+    "registry-health",
+    "safe-bulk-change",
+    "safe-cleanup",
+    "schema-evolution",
+]
+
 
 def _run(code: str, env: dict[str, str]) -> subprocess.CompletedProcess:
     full_env = {**os.environ, **env, "ENABLE_AUTH": env.get("ENABLE_AUTH", "false")}
@@ -141,6 +152,9 @@ def test_skill_scope_table_covers_editions() -> None:
     assert set(SKILL_SCOPES) == set(SKILL_EDITIONS)
     assert SKILL_SCOPES["registry-health"] == "read"
     assert SKILL_SCOPES["schema-evolution"] == "write"
+    assert SKILL_SCOPES["context-promotion"] == "admin"
+    assert SKILL_SCOPES["safe-bulk-change"] == "admin"
+    assert SKILL_SCOPES["compatibility-governance"] == "admin"
     assert SKILL_SCOPES["disaster-recovery"] == "admin"
 
 
@@ -303,13 +317,7 @@ async def test_list_skills_with_bearer_tokens() -> None:
         async with _http_skills_client(app, "read-token") as client:
             assert _skill_names(await client.list_skills()) == ["registry-health"]
         async with _http_skills_client(app, "admin-token") as client:
-            assert _skill_names(await client.list_skills()) == [
-                "cross-registry-migration",
-                "disaster-recovery",
-                "registry-health",
-                "safe-cleanup",
-                "schema-evolution",
-            ]
+            assert _skill_names(await client.list_skills()) == ADMIN_LISTED_SKILLS
         # StaticTokenVerifier does not expand; mirrors a claim before load_access_token.
         async with _http_skills_client(app, "admin-claim-only") as client:
             assert "registry-health" not in _skill_names(await client.list_skills())
@@ -363,16 +371,7 @@ async def test_unlisted_get_with_auth_scopes() -> None:
     [
         ("viewer", ["registry-health"]),
         ("editor", ["registry-health", "schema-evolution"]),
-        (
-            "admin",
-            [
-                "cross-registry-migration",
-                "disaster-recovery",
-                "registry-health",
-                "safe-cleanup",
-                "schema-evolution",
-            ],
-        ),
+        ("admin", ADMIN_LISTED_SKILLS),
     ],
 )
 def test_list_skills_by_edition(edition: str, expected: list[str]) -> None:

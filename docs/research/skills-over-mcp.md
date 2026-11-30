@@ -9,9 +9,9 @@
 > [M4](https://github.com/aywengo/kafka-schema-reg-mcp/issues/233)).
 >
 > **Implementation update (PR #235 / #236):** `requires-python>=3.11`, FastMCP
-> 4.2.6, and the five playbooks are on `main`. Unlisted `skills/get` uses
-> `EditionSkillCatalogProvider` (load all; list by edition). Sections below keep
-> investigation-time evidence unless marked.
+> 4.2.6, and the playbooks are on `main` (eight after #239). Unlisted
+> `skills/get` uses `EditionSkillCatalogProvider` (load all; list by edition).
+> Sections below keep investigation-time evidence unless marked.
 
 ## Verdict
 
@@ -93,7 +93,7 @@ No conflict. `authlib` is absent from the resolve (expected on 4.2.6). Editable 
 
 ## 3. Skill content candidates
 
-Five static playbooks. Spec: [agentskills.io/specification](https://agentskills.io/specification) (`name` matches folder; `[a-z0-9-]`; 1–64 chars). Full drafts and tool gates: [v3.3 roadmap](../v3.3-roadmap.md).
+Static playbooks. Spec: [agentskills.io/specification](https://agentskills.io/specification) (`name` matches folder; `[a-z0-9-]`; 1–64 chars). Full drafts and tool gates: [v3.3 roadmap](../v3.3-roadmap.md).
 
 | Skill | Edition | Scope | Tools |
 |---|---|---|---|
