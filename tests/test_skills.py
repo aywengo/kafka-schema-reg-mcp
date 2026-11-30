@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -16,6 +17,7 @@ from skills_catalog import (
     SKILL_EDITIONS,
     SKILL_SCOPES,
     _skill_name_from_uri,
+    load_skills,
     skill_resource_scopes,
     skills_for,
 )
@@ -187,6 +189,85 @@ def test_skill_resource_scopes_write_token_matrix() -> None:
     )
     assert skill_resource_scopes(AuthContext(token=write, component=_Evolution())) is True
     assert skill_resource_scopes(AuthContext(token=write, component=_Cleanup())) is False
+
+
+def _skill_names(skills: list[object]) -> list[str]:
+    names: list[str] = []
+    for skill in skills:
+        frontmatter = getattr(skill, "frontmatter", None)
+        if hasattr(frontmatter, "model_dump"):
+            names.append(frontmatter.model_dump().get("name"))
+        elif isinstance(frontmatter, dict):
+            names.append(frontmatter.get("name"))
+        else:
+            names.append(getattr(frontmatter, "name", None))
+    return sorted(name for name in names if name)
+
+
+@pytest.mark.asyncio
+async def test_list_skills_with_bearer_tokens() -> None:
+    """M3 exit: skills/list with auth on for read vs expanded admin tokens."""
+    import httpx
+    from fastmcp import Client, FastMCP
+    from fastmcp.client.transports.http import StreamableHttpTransport
+    from fastmcp.server.auth import StaticTokenVerifier
+    from fastmcp.server.middleware import AuthMiddleware
+    from fastmcp.skills import SkillsClientExtension
+    from fastmcp.skills.provider import SkillCatalogProvider
+
+    from oauth_provider import expand_scope_set, scope_list
+
+    read_scopes = scope_list(expand_scope_set(["read"]))
+    admin_scopes = scope_list(expand_scope_set(["admin"]))
+    assert "read" in admin_scopes
+
+    verifier = StaticTokenVerifier(
+        tokens={
+            "read-token": {"client_id": "reader", "scopes": read_scopes},
+            "admin-token": {"client_id": "admin", "scopes": admin_scopes},
+            "admin-claim-only": {"client_id": "admin-raw", "scopes": ["admin"]},
+        },
+    )
+    mcp = FastMCP(
+        "skills-auth-list",
+        auth=verifier,
+        providers=[SkillCatalogProvider(load_skills(Edition.ADMIN))],
+    )
+    mcp.add_middleware(AuthMiddleware(auth=skill_resource_scopes))
+    app = mcp.http_app(path="/mcp", transport="streamable-http", json_response=True)
+
+    async def list_with(token: str) -> list[str]:
+        asgi = httpx.ASGITransport(app=app)
+
+        def factory(**kwargs: Any) -> httpx.AsyncClient:
+            kwargs.pop("auth", None)
+            headers = dict(kwargs.pop("headers", None) or {})
+            headers["Authorization"] = f"Bearer {token}"
+            return httpx.AsyncClient(
+                transport=asgi,
+                base_url="http://test",
+                headers=headers,
+                **kwargs,
+            )
+
+        transport = StreamableHttpTransport(
+            "http://test/mcp",
+            httpx_client_factory=factory,
+        )
+        async with Client(transport, extensions=[SkillsClientExtension()]) as client:
+            return _skill_names(await client.list_skills())
+
+    async with app.router.lifespan_context(app):
+        assert await list_with("read-token") == ["registry-health"]
+        assert await list_with("admin-token") == [
+            "cross-registry-migration",
+            "disaster-recovery",
+            "registry-health",
+            "safe-cleanup",
+            "schema-evolution",
+        ]
+        # StaticTokenVerifier does not expand; mirrors a claim before load_access_token.
+        assert "registry-health" not in await list_with("admin-claim-only")
 
 
 @pytest.mark.parametrize(
