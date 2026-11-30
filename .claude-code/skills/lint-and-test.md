@@ -165,7 +165,7 @@ max-complexity = 15
 ### MyPy (Type Checker) - Optional
 ```python
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 warn_return_any = true
 ```
 - Static type checking

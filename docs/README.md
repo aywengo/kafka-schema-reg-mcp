@@ -1,6 +1,6 @@
 # Documentation Index
 
-Welcome to the Kafka Schema Registry MCP Server v3.2 documentation! This folder covers the **FastMCP 4.1+ / MCP SDK 2** stack with **MCP 2026-07-28** compliance, the three runtime editions, **Enhanced Authentication**, **MRTR workflows**, and **Advanced Security Features**.
+Welcome to the Kafka Schema Registry MCP Server v3.2+ documentation! This folder covers the **FastMCP 4.2+ / MCP SDK 2** stack with **MCP 2026-07-28** compliance, the three runtime editions, **Agent Skills (SEP-2640)**, **Enhanced Authentication**, **MRTR workflows**, and **Advanced Security Features**.
 
 ## 🤖 **MCP Implementation Overview**
 
@@ -74,6 +74,8 @@ Development environment setup guides (updated for MCP):
 - **Cursor Integration**: AI-powered development with MCP server testing
 
 ### 🎛️ **[Editions](editions.md)** - Per-edition tool tables and selection
+### 🧭 **[v3.3 Roadmap — Skills over MCP](v3.3-roadmap.md)** - Agent Skills playbooks and host setup
+### 🔬 **[Skills research](research/skills-over-mcp.md)** - SEP-2640 investigation notes
 
 ### 🧭 **[Elicitation and MRTR Workflows](elicitation-guide.md)** - Interactive tools on both protocol eras
 
