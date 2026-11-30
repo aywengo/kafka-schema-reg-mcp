@@ -1,6 +1,6 @@
 # IDE & AI Assistant Integration Guide
 
-This guide provides instructions for integrating Kafka Schema Registry MCP Server **3.2+** with **FastMCP 4.2+** and **MCP 2026-07-28** into development environments and AI-powered coding assistants, including OAuth 2.1, background tasks, Agent Skills (SEP-2640), and multi-registry support.
+This guide provides instructions for integrating Kafka Schema Registry MCP Server **3.3.0** with **FastMCP 4.2+** and **MCP 2026-07-28** into development environments and AI-powered coding assistants, including OAuth 2.1, background tasks, Agent Skills (SEP-2640), and multi-registry support.
 
 ## Agent Skills over MCP
 

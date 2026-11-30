@@ -1,6 +1,6 @@
 # API Reference
 
-This document provides a complete reference for the Kafka Schema Registry MCP Server v3.0 REST API with **FastMCP 4.1+** and **MCP 2026-07-28**. The same process also serves `2025-11-25` clients. The MCP tool surface is edition-dependent; see [editions.md](editions.md).
+This document provides a complete reference for the Kafka Schema Registry MCP Server v3.0 REST API with **FastMCP 4.2+** and **MCP 2026-07-28**. The same process also serves `2025-11-25` clients. The MCP tool surface is edition-dependent; see [editions.md](editions.md).
 
 > **Note**: This document describes the REST API endpoints provided by the Kafka Schema Registry MCP Server. For the MCP (Model Context Protocol) tools used with Claude Desktop, please refer to the [MCP Tools Reference](mcp-tools-reference.md).
 
@@ -1550,7 +1550,7 @@ curl http://localhost:38000/export/subjects?context=production
 
 ## 📊 MCP Tools and Resources
 
-The v3.2.0 server exposes an edition-dependent MCP surface. The full parameter reference is in [mcp-tools-reference.md](mcp-tools-reference.md).
+The v3.3.0 server exposes an edition-dependent MCP surface. The full parameter reference is in [mcp-tools-reference.md](mcp-tools-reference.md).
 
 | Edition | Tools | Access |
 |---|---|---|
@@ -1685,4 +1685,4 @@ The server exposes 10 prompts.
 
 ---
 
-This API reference provides comprehensive documentation for all endpoints and operations supported by the Kafka Schema Registry MCP Server v3.2.0. Use this as a reference when building integrations or working with the server programmatically.
+This API reference provides comprehensive documentation for all endpoints and operations supported by the Kafka Schema Registry MCP Server v3.3.0. Use this as a reference when building integrations or working with the server programmatically.
