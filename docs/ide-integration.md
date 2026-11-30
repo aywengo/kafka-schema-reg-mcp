@@ -1,6 +1,17 @@
 # IDE & AI Assistant Integration Guide
 
-This guide provides instructions for integrating Kafka Schema Registry MCP Server **3.2.0** with **FastMCP 4.1+** and **MCP 2026-07-28** into development environments and AI-powered coding assistants, including OAuth 2.1, background tasks and multi-registry support.
+This guide provides instructions for integrating Kafka Schema Registry MCP Server **3.2+** with **FastMCP 4.2+** and **MCP 2026-07-28** into development environments and AI-powered coding assistants, including OAuth 2.1, background tasks, Agent Skills (SEP-2640), and multi-registry support.
+
+## Agent Skills over MCP
+
+The server advertises `io.modelcontextprotocol/skills` on `2026-07-28` connections and serves playbooks as `skill://` resources. Catalog and scopes: [v3.3 roadmap](v3.3-roadmap.md). Research: [skills-over-mcp](research/skills-over-mcp.md).
+
+| Host | Need |
+|---|---|
+| Claude Code | v2.1.331+. Skill-name allow rules do not skip MCP skill prompts. Team/Enterprise `/login` may need managed `disableDirectMcpSkills: false`. |
+| VS Code Copilot | 1.147+, enable `chat.agentHost.mcpSkills.enabled`, HTTP transport (`type: http` in `~/.copilot/mcp-config.json`). Approve loading skill instructions when prompted. |
+
+Edition filter: viewer → `registry-health`; editor adds `schema-evolution`; admin adds `cross-registry-migration`, `disaster-recovery`, `safe-cleanup`. With auth on, skill reads need the matching OAuth scope (`read` / `write` / `admin`). Changing a skill file changes its manifest `sha256` and forces hosts that pin skill versions to re-approve.
 
 ## 🔵 VS Code Integration
 

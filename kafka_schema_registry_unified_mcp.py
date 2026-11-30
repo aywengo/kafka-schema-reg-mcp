@@ -177,6 +177,7 @@ from schema_validation import (
     create_success_response,
     structured_output,
 )
+from skills_catalog import build_skills_provider, skill_resource_scopes
 from statistics_tools import (
     count_contexts_tool,
     count_schema_versions_tool,
@@ -357,6 +358,8 @@ active_fleet: Any = None
 mcp_config = get_fastmcp_config("Kafka Schema Registry Unified MCP Server")
 EDITION_RESOLUTION = resolve_edition()
 EDITION = EDITION_RESOLUTION.edition
+# SEP-2640 skills: edition-filtered static playbooks under skills/.
+mcp_config["providers"] = [build_skills_provider(EDITION)]
 mcp: FastMCP = EditionGate(FastMCP(**mcp_config), EDITION, auth_enabled=ENABLE_AUTH)
 
 # SEP-2663 tasks extension. FastMCP 4 refuses to serve a task=True tool without it.
@@ -3914,6 +3917,12 @@ else:
 mcp.add_middleware(ToolCallSpans())
 if FLEET_CONFIG.role == "front":
     mcp.add_middleware(FrontRouter(active_fleet))
+# Skill resources use AuthMiddleware so skills/list drops playbooks the caller
+# cannot read. Tools keep require_scopes from EditionGate. STDIO skips this.
+if ENABLE_AUTH:
+    from fastmcp.server.middleware import AuthMiddleware
+
+    mcp.add_middleware(AuthMiddleware(auth=skill_resource_scopes))
 
 
 # ===== SERVER ENTRY POINT =====

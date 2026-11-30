@@ -1,9 +1,9 @@
-# FastMCP 4 / MCP 2026-07-28 (v3.0, #187)
-fastmcp[tasks]>=4.1,<5
+# FastMCP 4.2 / Skills over MCP (SEP-2640); requires Python 3.11+
+fastmcp[tasks]>=4.2.6,<4.3
 # SEP-2663 tasks extension, registered at startup
-fastmcp-tasks>=4.1,<5
-# Explicit pydocket: fastmcp-tasks requires >=0.26; ensures Docker/pip edge cases install it
-pydocket>=0.26.0
+fastmcp-tasks>=4.2.6,<4.3
+# Explicit pydocket: fastmcp-tasks 4.2.3+ requires >=0.29.1
+pydocket>=0.29.1
 # Transitive via fastmcp -> py-key-value-aio[keyring] -> keyring; GHSA-58pv-8j8x-9vj2 path traversal fixed in 6.1.0+
 jaraco-context>=6.1.2
 # Transitive via pydocket/redis stack; GHSA-6v7p-g79w-8964 out-of-bounds read fixed in 1.2.1+

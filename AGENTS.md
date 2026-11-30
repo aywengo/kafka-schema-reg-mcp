@@ -6,7 +6,7 @@
 
 Before starting development, ensure you have:
 
-- **Python 3.10+** (project minimum: 3.10, CI uses 3.11)
+- **Python 3.11+** (project minimum: 3.11; FastMCP 4.2 requires it. CI uses 3.11)
 - **Docker Desktop** (required for running tests)
 - **Required ports available:** 38080-38082, 9092, 39093
 - **Development tools:** `flake8`, `black`, `isort`, `mypy` (optional)

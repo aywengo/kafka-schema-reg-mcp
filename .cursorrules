@@ -3,9 +3,9 @@
 ## Code Quality & Linting Standards
 
 ### Python Version & Compatibility
-- Target Python 3.10+ (project minimum: 3.10)
+- Target Python 3.11+ (project minimum: 3.11; FastMCP 4.2 requires it)
 - Use type hints consistently for better mypy compatibility
-- Avoid using features newer than Python 3.10 unless absolutely necessary
+- Avoid using features newer than Python 3.11 unless absolutely necessary
 
 ### Code Formatting (Black)
 - **Line length: 120 characters** (configured in pyproject.toml)

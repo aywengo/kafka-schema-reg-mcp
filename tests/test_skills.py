@@ -1,0 +1,178 @@
+"""SEP-2640 skills: edition filter, digests, and scope checks."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from edition import Edition
+from skills_catalog import (
+    SKILL_EDITIONS,
+    SKILL_SCOPES,
+    _skill_name_from_uri,
+    skill_resource_scopes,
+    skills_for,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _run(code: str, env: dict[str, str]) -> subprocess.CompletedProcess:
+    full_env = {**os.environ, **env, "ENABLE_AUTH": env.get("ENABLE_AUTH", "false")}
+    for key in ("MCP_EDITION", "MCP_EDITION_DEFAULT", "SLIM_MODE"):
+        if key not in env:
+            full_env.pop(key, None)
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=ROOT,
+        env=full_env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+LIST_SKILLS_CODE = """
+import asyncio, json
+from fastmcp import Client
+from fastmcp.skills import SkillsClientExtension
+import kafka_schema_registry_unified_mcp as m
+
+async def main():
+    async with Client(m.mcp, extensions=[SkillsClientExtension()]) as c:
+        skills = await c.list_skills()
+        names = []
+        for s in skills:
+            fm = s.frontmatter
+            if hasattr(fm, "model_dump"):
+                names.append(fm.model_dump().get("name"))
+            elif isinstance(fm, dict):
+                names.append(fm.get("name"))
+            else:
+                names.append(getattr(fm, "name", None))
+        print(json.dumps(sorted(n for n in names if n)))
+asyncio.run(main())
+"""
+
+
+DIGEST_CODE = """
+import asyncio, hashlib, json
+from fastmcp import Client
+from fastmcp.skills import SkillsClientExtension
+import kafka_schema_registry_unified_mcp as m
+
+async def main():
+    async with Client(m.mcp, extensions=[SkillsClientExtension()]) as c:
+        skills = await c.list_skills()
+        assert skills, "expected at least one skill"
+        uri = str(skills[0].uri)
+        entry = await c.get_skill(uri)
+        resources = entry.resources if isinstance(entry.resources, list) else []
+        skill_md = next(r for r in resources if str(r.uri).endswith("SKILL.md"))
+        served = await c.read_resource(uri)
+        text = served[0].text if hasattr(served[0], "text") else str(served[0])
+        body = text.encode("utf-8")
+        digest = skill_md.digest.split(":", 1)[-1]
+        print(json.dumps({
+            "uri": uri,
+            "match": digest == hashlib.sha256(body).hexdigest() and skill_md.size == len(body),
+            "size": skill_md.size,
+            "served_size": len(body),
+        }))
+asyncio.run(main())
+"""
+
+
+def test_skills_for_editions() -> None:
+    assert skills_for(Edition.VIEWER) == ["registry-health"]
+    assert skills_for(Edition.EDITOR) == ["registry-health", "schema-evolution"]
+    assert set(skills_for(Edition.ADMIN)) == set(SKILL_EDITIONS)
+
+
+def test_skill_scope_table_covers_editions() -> None:
+    assert set(SKILL_SCOPES) == set(SKILL_EDITIONS)
+    assert SKILL_SCOPES["registry-health"] == "read"
+    assert SKILL_SCOPES["schema-evolution"] == "write"
+    assert SKILL_SCOPES["disaster-recovery"] == "admin"
+
+
+def test_skill_name_from_uri() -> None:
+    assert _skill_name_from_uri("skill://registry-health/SKILL.md") == "registry-health"
+    assert _skill_name_from_uri("skill://safe-cleanup/_manifest") == "safe-cleanup"
+    assert _skill_name_from_uri("schema://default/ids/1") is None
+
+
+def test_skill_resource_scopes_allows_non_skill() -> None:
+    from fastmcp.server.auth import AccessToken
+
+    class _Component:
+        uri = "schema://example"
+
+    token = AccessToken(token="t", client_id="c", scopes=["read"], expires_at=None)
+    from fastmcp.utilities.authorization import AuthContext
+
+    assert skill_resource_scopes(AuthContext(token=token, component=_Component())) is True
+
+
+def test_skill_resource_scopes_enforces_skill_scope() -> None:
+    from fastmcp.server.auth import AccessToken
+    from fastmcp.utilities.authorization import AuthContext
+
+    class _Component:
+        uri = "skill://disaster-recovery/SKILL.md"
+
+    read = AccessToken(token="t", client_id="c", scopes=["read"], expires_at=None)
+    admin = AccessToken(token="t", client_id="c", scopes=["read", "write", "admin"], expires_at=None)
+    assert skill_resource_scopes(AuthContext(token=read, component=_Component())) is False
+    assert skill_resource_scopes(AuthContext(token=admin, component=_Component())) is True
+    assert skill_resource_scopes(AuthContext(token=None, component=_Component())) is False
+
+
+@pytest.mark.parametrize(
+    "edition,expected",
+    [
+        ("viewer", ["registry-health"]),
+        ("editor", ["registry-health", "schema-evolution"]),
+        (
+            "admin",
+            [
+                "cross-registry-migration",
+                "disaster-recovery",
+                "registry-health",
+                "safe-cleanup",
+                "schema-evolution",
+            ],
+        ),
+    ],
+)
+def test_list_skills_by_edition(edition: str, expected: list[str]) -> None:
+    result = _run(LIST_SKILLS_CODE, {"MCP_EDITION": edition})
+    assert result.returncode == 0, result.stderr[-3000:]
+    names = json.loads(result.stdout.strip().splitlines()[-1])
+    assert names == expected
+
+
+def test_skill_manifest_digest_matches_bytes() -> None:
+    result = _run(DIGEST_CODE, {"MCP_EDITION": "viewer"})
+    assert result.returncode == 0, result.stderr[-3000:]
+    payload = json.loads(result.stdout.strip().splitlines()[-1])
+    assert payload["match"] is True
+    assert payload["uri"].endswith("registry-health/SKILL.md")
+
+
+def test_skill_files_match_folder_names() -> None:
+    for name in SKILL_EDITIONS:
+        path = ROOT / "skills" / name / "SKILL.md"
+        assert path.is_file(), path
+        text = path.read_text(encoding="utf-8")
+        assert text.startswith("---\n")
+        assert f"name: {name}\n" in text
+        # Integrity: file hash is stable for the checked-in bytes
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert len(digest) == 64

@@ -159,6 +159,10 @@ COPY --chown=mcp:mcp cache_hints.py .
 # Fleet front router (v3.1 M3). Imported at server startup.
 COPY --chown=mcp:mcp fleet.py .
 
+# Agent Skills over MCP (SEP-2640 / v3.3). Imported at server startup.
+COPY --chown=mcp:mcp skills_catalog.py .
+COPY --chown=mcp:mcp skills ./skills
+
 # W3C traceparent continuation (#201). Imported at server startup.
 COPY --chown=mcp:mcp tracing.py .
 

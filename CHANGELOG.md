@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Skills over MCP (SEP-2640).** The server advertises
+  `io.modelcontextprotocol/skills` on `2026-07-28` connections and serves five
+  static playbooks as `skill://` resources via FastMCP
+  `SkillCatalogProvider`. Edition filter: viewer gets `registry-health`;
+  editor adds `schema-evolution`; admin adds `cross-registry-migration`,
+  `disaster-recovery`, and `safe-cleanup`. With auth on, skill reads require
+  the same scopes as the tools they name (`read` / `write` / `admin`).
+  Design: [docs/v3.3-roadmap.md](docs/v3.3-roadmap.md). Tracker: #229.
+
+### Changed
+
+- Require **Python 3.11+** and pin `fastmcp[tasks]` / `fastmcp-tasks` to
+  `>=4.2.6,<4.3` (Skills API; FastMCP 4.2 drops 3.10). Raise
+  `pydocket>=0.29.1`.
+
 ## [3.2.0] - 2026-11-15
 
 Registry insights, disaster-recovery objectives, and trace continuation. Editions
