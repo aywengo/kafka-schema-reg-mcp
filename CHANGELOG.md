@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Image zlib1g patched.** The production image now fails the build unless
+  Debian `zlib1g` is `1:1.2.13.dfsg-1+deb12u1` or newer (bookworm-security,
+  DLA-4951-1). That release fixes CVE-2026-85091 (heap overflow) and
+  CVE-2026-27171 (CRC32 combine denial of service). A cached `apt-get upgrade`
+  layer had kept the vulnerable `1:1.2.13.dfsg-1` in the published image.
 - **Stable tags stay multi-platform.** Tag as Stable re-tagged with
   `docker pull`, `docker tag`, and `docker push` on an amd64 runner, so
   `stable`, `stable-viewer`, `stable-editor`, and `stable-admin` became

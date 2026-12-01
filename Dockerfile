@@ -64,8 +64,13 @@ LABEL org.opencontainers.image.title="Kafka Schema Registry MCP Server" \
       org.opencontainers.image.url="https://github.com/aywengo/kafka-schema-reg-mcp" \
       org.opencontainers.image.documentation="https://github.com/aywengo/kafka-schema-reg-mcp#readme"
 
-# Critical security updates - update all packages to get latest patches
-# This ensures we have the latest security fixes for glibc, perl, and other system packages
+# Critical security updates - update all packages to get latest patches.
+# This ensures we have the latest security fixes for glibc and other system packages.
+# zlib1g: CVE-2026-85091 (HIGH, heap overflow after a failed gzwrite) and
+# CVE-2026-27171 (MEDIUM, crc32_combine denial of service). Debian LTS
+# DLA-4951-1, fixed in 1:1.2.13.dfsg-1+deb12u1 on bookworm-security. The
+# version check fails the build when that patch is absent, so a cached
+# apt layer cannot keep shipping 1:1.2.13.dfsg-1.
 RUN apt-get update && \
     apt-get upgrade -y && \
     apt-get dist-upgrade -y && \
@@ -81,6 +86,7 @@ RUN apt-get update && \
         ncurses-base \
         ncurses-bin \
     || true && \
+    dpkg --compare-versions "$$(dpkg-query -W -f '$${Version}' zlib1g)" ge "1:1.2.13.dfsg-1+deb12u1" && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* && \
     find /var/log -type f -exec truncate -s 0 {} \;
