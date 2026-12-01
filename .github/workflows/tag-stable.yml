@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_tag:
-        description: 'Existing tag to promote to stable (e.g., v1.3.0, v1.2.1, latest)'
+        description: 'Published tag to promote, without a v prefix (for example 3.3.0)'
         required: true
         type: string
 
@@ -14,7 +14,13 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      IMAGE: aywengo/kafka-schema-reg-mcp
+      SOURCE_TAG: ${{ github.event.inputs.source_tag }}
     steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
       - name: Login to DockerHub
         uses: docker/login-action@v4
         with:
@@ -23,77 +29,142 @@ jobs:
 
       - name: Verify source image exists
         run: |
-          echo "🔍 Verifying that source image exists..."
-          SOURCE_TAG="${{ github.event.inputs.source_tag }}"
-          
-          # Pull the viewer source image to verify it exists.
-          if docker pull aywengo/kafka-schema-reg-mcp:${SOURCE_TAG}-viewer; then
-            echo "✅ Source image aywengo/kafka-schema-reg-mcp:${SOURCE_TAG}-viewer exists"
-          else
-            echo "❌ Source image aywengo/kafka-schema-reg-mcp:${SOURCE_TAG}-viewer does not exist"
-            echo "Available tags can be found at: https://hub.docker.com/r/aywengo/kafka-schema-reg-mcp/tags"
+          set -euo pipefail
+
+          case "$SOURCE_TAG" in
+            "")
+              echo "source_tag is required (for example 3.3.0)."
+              exit 1
+              ;;
+            v*|V*)
+              echo "source_tag is the published tag without a v prefix (for example 3.3.0)."
+              exit 1
+              ;;
+            *-viewer|*-editor|*-admin)
+              echo "source_tag is the version only (for example 3.3.0), not an edition tag."
+              exit 1
+              ;;
+          esac
+
+          if ! printf '%s\n' "$SOURCE_TAG" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'; then
+            echo "source_tag is not a valid Docker tag: ${SOURCE_TAG}"
             exit 1
           fi
 
-      - name: Re-tag as stable
-        run: |
-          echo "🏷️ Promoting ${{ github.event.inputs.source_tag }} edition tags to stable..."
-          SOURCE_TAG="${{ github.event.inputs.source_tag }}"
+          # Inspect the registry manifest. Do not docker pull: that keeps one
+          # platform and would hide a missing linux/arm64 index.
+          require_manifest_list() {
+            ref="$1"
+            echo "Inspecting ${ref}"
+            local inspect
+            if ! inspect="$(docker buildx imagetools inspect "$ref" 2>&1)"; then
+              echo "Source image ${ref} does not exist."
+              echo "Tags: https://hub.docker.com/r/aywengo/kafka-schema-reg-mcp/tags"
+              printf '%s\n' "$inspect"
+              exit 1
+            fi
+            printf '%s\n' "$inspect"
+            if ! printf '%s\n' "$inspect" | grep -q 'linux/amd64' \
+              || ! printf '%s\n' "$inspect" | grep -q 'linux/arm64'; then
+              echo "Source image ${ref} must include linux/amd64 and linux/arm64."
+              exit 1
+            fi
+            echo "Source image ${ref} includes linux/amd64 and linux/arm64."
+          }
 
           for edition in viewer editor admin; do
-            SOURCE="${SOURCE_TAG}-${edition}"
-            TARGET="stable-${edition}"
-            echo "  ${SOURCE} -> ${TARGET}"
-            docker pull aywengo/kafka-schema-reg-mcp:${SOURCE}
-            docker tag aywengo/kafka-schema-reg-mcp:${SOURCE} aywengo/kafka-schema-reg-mcp:${TARGET}
-            docker push aywengo/kafka-schema-reg-mcp:${TARGET}
-
-            if [ "$edition" = "viewer" ]; then
-              echo "  ${SOURCE} -> stable"
-              docker tag aywengo/kafka-schema-reg-mcp:${SOURCE} aywengo/kafka-schema-reg-mcp:stable
-              docker push aywengo/kafka-schema-reg-mcp:stable
-            fi
+            require_manifest_list "${IMAGE}:${SOURCE_TAG}-${edition}"
           done
 
-          echo "✅ Successfully promoted ${SOURCE_TAG} edition tags to stable!"
-
-      - name: Verify stable tag
+      - name: Promote tags to stable
         run: |
-          echo "🔍 Verifying stable tags were created..."
-          for tag in stable stable-viewer stable-editor stable-admin; do
-            docker pull aywengo/kafka-schema-reg-mcp:${tag}
+          set -euo pipefail
+
+          # Copy the manifest list on the registry. A single source that is
+          # already an index keeps its original bytes, so the digest matches
+          # and every platform stays. Do not pull, tag, or push one platform.
+          copy_manifest() {
+            source_ref="$1"
+            target_ref="$2"
+            echo "Copying ${source_ref} -> ${target_ref}"
+            docker buildx imagetools create --tag "$target_ref" "$source_ref"
+          }
+
+          for edition in viewer editor admin; do
+            copy_manifest "${IMAGE}:${SOURCE_TAG}-${edition}" "${IMAGE}:stable-${edition}"
           done
-          if docker pull aywengo/kafka-schema-reg-mcp:stable; then
-            echo "✅ Stable tag verified successfully"
-            
-            # Get image digest for confirmation
-            STABLE_DIGEST=$(docker inspect aywengo/kafka-schema-reg-mcp:stable --format='{{index .RepoDigests 0}}')
-            SOURCE_DIGEST=$(docker inspect aywengo/kafka-schema-reg-mcp:${{ github.event.inputs.source_tag }}-viewer --format='{{index .RepoDigests 0}}')
-            
-            echo "📋 Image Digests:"
-            echo "   Source (${{ github.event.inputs.source_tag }}): ${SOURCE_DIGEST}"
-            echo "   Stable: ${STABLE_DIGEST}"
-            
-            if [ "${STABLE_DIGEST}" = "${SOURCE_DIGEST}" ]; then
-              echo "✅ Digests match - promotion successful!"
-            else
-              echo "⚠️ Digests don't match - this might be normal due to DockerHub processing"
+          copy_manifest "${IMAGE}:${SOURCE_TAG}-viewer" "${IMAGE}:stable"
+
+          echo "Promoted ${SOURCE_TAG} to stable, stable-viewer, stable-editor, and stable-admin."
+
+      - name: Verify stable tags
+        run: |
+          set -euo pipefail
+
+          manifest_digest() {
+            docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$1" | tr -d '[:space:]'
+          }
+
+          # Docker Hub can serve the previous tag for a short time after the
+          # manifest copy. Retry, then fail unless both platforms are present
+          # and the manifest-list digest matches the source tag.
+          verify_once() {
+            local target_ref="$1"
+            local source_ref="$2"
+            local inspect
+            if ! inspect="$(docker buildx imagetools inspect "$target_ref" 2>&1)"; then
+              echo "Failed to inspect ${target_ref}"
+              printf '%s\n' "$inspect"
+              return 1
             fi
-          else
-            echo "❌ Failed to verify stable tag"
-            exit 1
-          fi
+            printf '%s\n' "$inspect"
+            if ! printf '%s\n' "$inspect" | grep -q 'linux/amd64' \
+              || ! printf '%s\n' "$inspect" | grep -q 'linux/arm64'; then
+              echo "Missing linux/amd64 or linux/arm64 on ${target_ref}"
+              return 1
+            fi
+            local target_digest source_digest
+            target_digest="$(manifest_digest "$target_ref")"
+            source_digest="$(manifest_digest "$source_ref")"
+            echo "  ${target_ref}: ${target_digest}"
+            echo "  ${source_ref}: ${source_digest}"
+            if [ -z "$target_digest" ] || [ "$target_digest" != "$source_digest" ]; then
+              echo "Digest mismatch for ${target_ref}"
+              return 1
+            fi
+            return 0
+          }
+
+          check_tag() {
+            local target_ref="$1"
+            local source_ref="$2"
+            local attempt
+            for attempt in 1 2 3 4 5 6; do
+              echo "Verifying ${target_ref} against ${source_ref} (attempt ${attempt})"
+              if verify_once "$target_ref" "$source_ref"; then
+                echo "OK ${target_ref} matches ${source_ref} on linux/amd64 and linux/arm64"
+                return 0
+              fi
+              if [ "$attempt" -eq 6 ]; then
+                echo "FAIL ${target_ref} is missing linux/amd64 or linux/arm64, or its digest does not match ${source_ref}"
+                exit 1
+              fi
+              echo "Stable tag not updated yet; retrying in 10 seconds."
+              sleep 10
+            done
+          }
+
+          check_tag "${IMAGE}:stable" "${IMAGE}:${SOURCE_TAG}-viewer"
+          check_tag "${IMAGE}:stable-viewer" "${IMAGE}:${SOURCE_TAG}-viewer"
+          check_tag "${IMAGE}:stable-editor" "${IMAGE}:${SOURCE_TAG}-editor"
+          check_tag "${IMAGE}:stable-admin" "${IMAGE}:${SOURCE_TAG}-admin"
 
       - name: Summary
         run: |
-          echo "🎉 Tag Promotion Complete!"
-          echo ""
-          echo "📋 Summary:"
-          echo "   Source tag: ${{ github.event.inputs.source_tag }}"
-          echo "   Target tag: stable"
-          echo "   Repository: aywengo/kafka-schema-reg-mcp"
-          echo ""
-          echo "🐳 Usage:"
-          echo "   docker pull aywengo/kafka-schema-reg-mcp:stable"
-          echo ""
-          echo "🔗 DockerHub: https://hub.docker.com/r/aywengo/kafka-schema-reg-mcp/tags" 
+          set -euo pipefail
+          echo "Tag promotion complete."
+          echo "Source tag: ${SOURCE_TAG}"
+          echo "Targets: stable, stable-viewer, stable-editor, stable-admin"
+          echo "Repository: ${IMAGE}"
+          echo "docker pull ${IMAGE}:stable"
+          echo "https://hub.docker.com/r/aywengo/kafka-schema-reg-mcp/tags"

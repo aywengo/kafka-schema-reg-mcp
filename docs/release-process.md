@@ -22,9 +22,11 @@ version. Update `_version.py`, `helm/Chart.yaml`, `README.md`, and
 1. Create `v3.1.0` on the merged release commit.
 2. Push the tag. The workflow builds the three edition images and creates a
    non-prerelease GitHub Release.
-3. Optionally run the `Tag as Stable` workflow with `v3.1.0` to move `stable`
-   and `stable-viewer|editor|admin`. It re-tags the published images; it does
-   not rebuild them.
+3. Optionally run the `Tag as Stable` workflow. The `source_tag` input is
+   the image tag without a `v` prefix (for example `3.3.0`). It moves
+   `stable` and `stable-viewer|editor|admin` by copying each manifest list
+   on the registry, so every platform stays and each stable tag keeps the
+   source digest. It does not rebuild the images.
 4. Publish the Helm chart with the matching `appVersion`.
 
 The `latest` alias moves only for a non-prerelease tag. Prerelease tags keep
