@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Three more Agent Skills (admin):** `context-promotion`, `safe-bulk-change`,
+  and `compatibility-governance`. Tracker: #239.
+
 ### Changed
 
-- **`skills/get` for unlisted skills.** All five playbooks load in-process;
+- **`skills/get` for unlisted skills.** All playbooks load in-process;
   `skills/list` still filters by `MCP_EDITION`, but `skills/get` /
   `resources/read` can fetch a skill omitted from the listing (OAuth scopes
   still apply when auth is on). Tracker: #236.

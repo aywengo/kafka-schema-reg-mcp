@@ -11,7 +11,7 @@ The server advertises `io.modelcontextprotocol/skills` on `2026-07-28` connectio
 | Claude Code | v2.1.331+. Skill-name allow rules do not skip MCP skill prompts. Team/Enterprise `/login` may need managed `disableDirectMcpSkills: false`. |
 | VS Code Copilot | 1.147+, enable `chat.agentHost.mcpSkills.enabled`, HTTP transport (`type: http` in `~/.copilot/mcp-config.json`). Approve loading skill instructions when prompted. |
 
-Edition filter on `skills/list`: viewer → `registry-health`; editor adds `schema-evolution`; admin adds `cross-registry-migration`, `disaster-recovery`, `safe-cleanup`. `skills/get` can still fetch a skill omitted from the listing. With auth on, skill reads need the matching OAuth scope (`read` / `write` / `admin`). Changing a skill file changes its manifest `sha256` and forces hosts that pin skill versions to re-approve.
+Edition filter on `skills/list`: viewer → `registry-health`; editor adds `schema-evolution`; admin adds `compatibility-governance`, `context-promotion`, `cross-registry-migration`, `disaster-recovery`, `safe-bulk-change`, `safe-cleanup`. `skills/get` can still fetch a skill omitted from the listing. With auth on, skill reads need the matching OAuth scope (`read` / `write` / `admin`). Changing a skill file changes its manifest `sha256` and forces hosts that pin skill versions to re-approve.
 
 ## 🔵 VS Code Integration
 

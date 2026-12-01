@@ -27,8 +27,11 @@ SKILLS_ROOT = Path(__file__).resolve().parent / "skills"
 SKILL_SCOPES: dict[str, str] = {
     "registry-health": "read",
     "schema-evolution": "write",
+    "compatibility-governance": "admin",
+    "context-promotion": "admin",
     "cross-registry-migration": "admin",
     "disaster-recovery": "admin",
+    "safe-bulk-change": "admin",
     "safe-cleanup": "admin",
 }
 
@@ -36,8 +39,11 @@ SKILL_SCOPES: dict[str, str] = {
 SKILL_EDITIONS: dict[str, Edition] = {
     "registry-health": Edition.VIEWER,
     "schema-evolution": Edition.EDITOR,
+    "compatibility-governance": Edition.ADMIN,
+    "context-promotion": Edition.ADMIN,
     "cross-registry-migration": Edition.ADMIN,
     "disaster-recovery": Edition.ADMIN,
+    "safe-bulk-change": Edition.ADMIN,
     "safe-cleanup": Edition.ADMIN,
 }
 
