@@ -5,6 +5,32 @@ entries:
       category: Infrastructure
       licenses: MIT
     apiVersion: v2
+    appVersion: 3.3.1
+    created: "2026-12-01T22:27:31.018025885Z"
+    description: A Helm chart for Kafka Schema Registry MCP Server with OAuth2 authentication
+    digest: ade72462c9a4b1234cfee0ac976f0a133648f10133e1163df55c26a95548c82e
+    home: https://github.com/aywengo/kafka-schema-reg-mcp
+    icon: https://kafka.apache.org/images/apache-kafka.png
+    keywords:
+    - kafka
+    - schema-registry
+    - mcp
+    - claude
+    - oauth2
+    maintainers:
+    - email: your-email@example.com
+      name: aywengo
+    name: kafka-schema-registry-mcp
+    sources:
+    - https://github.com/aywengo/kafka-schema-reg-mcp
+    type: application
+    urls:
+    - https://github.com/aywengo/kafka-schema-reg-mcp/releases/download/kafka-schema-registry-mcp-3.3.1/kafka-schema-registry-mcp-3.3.1.tgz
+    version: 3.3.1
+  - annotations:
+      category: Infrastructure
+      licenses: MIT
+    apiVersion: v2
     appVersion: 3.3.0
     created: "2026-11-30T22:35:57.74978048Z"
     description: A Helm chart for Kafka Schema Registry MCP Server with OAuth2 authentication
@@ -755,4 +781,4 @@ entries:
     urls:
     - kafka-schema-registry-mcp-2.0.0-rc2.tgz
     version: 2.0.0-rc2
-generated: "2026-11-30T22:35:57.750219778Z"
+generated: "2026-12-01T22:27:31.018161297Z"
