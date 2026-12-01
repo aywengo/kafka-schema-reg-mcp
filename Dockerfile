@@ -86,7 +86,7 @@ RUN apt-get update && \
         ncurses-base \
         ncurses-bin \
     || true && \
-    dpkg --compare-versions "$$(dpkg-query -W -f '$${Version}' zlib1g)" ge "1:1.2.13.dfsg-1+deb12u1" && \
+    dpkg --compare-versions "$(dpkg-query -W zlib1g | cut -f2)" ge "1:1.2.13.dfsg-1+deb12u1" && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* && \
     find /var/log -type f -exec truncate -s 0 {} \;
