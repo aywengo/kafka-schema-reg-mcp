@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `resources/read` can fetch a skill omitted from the listing (OAuth scopes
   still apply when auth is on). Tracker: #236.
 
+### Fixed
+
+- **Stable tags stay multi-platform.** Tag as Stable re-tagged with
+  `docker pull`, `docker tag`, and `docker push` on an amd64 runner, so
+  `stable`, `stable-viewer`, `stable-editor`, and `stable-admin` became
+  linux/amd64 only and their digests diverged from the source tags.
+  Promotion copies the manifest list instead, and the workflow fails
+  unless each stable tag has linux/amd64 and linux/arm64 and the same
+  digest as its source.
+
 ## [3.3.0] - 2026-11-30
 
 Agent Skills over MCP (SEP-2640) on FastMCP 4.2.6. Editions remain 40 / 43 / 68
