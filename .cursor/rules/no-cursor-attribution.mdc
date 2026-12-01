@@ -1,0 +1,17 @@
+---
+description: Do not leave a Made with Cursor attribution on any work product
+alwaysApply: true
+---
+
+# No Cursor attribution
+
+Do not add, keep, or restore a "Made with Cursor" attribution. That includes the footer, badge, comment, commit trailer, changelog line, and any link to cursor.com used as credit.
+
+Remove it when you find it on a pull request, commit message, file, or generated doc you are editing.
+
+```markdown
+<!-- ❌ BAD -->
+Made with [Cursor](https://cursor.com)
+
+<!-- ✅ GOOD -->
+```
