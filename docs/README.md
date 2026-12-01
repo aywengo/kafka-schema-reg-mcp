@@ -105,9 +105,15 @@ Design and implementation record for 3.1.0:
 
 ---
 
-## 🎉 What's New in v3.3.0 (Latest)
+## 🎉 What's New in v3.3.1 (Latest)
 
-### **🧰 Skills over MCP**
+### **zlib, extra admin skills, stable tags**
+- Production image requires Debian `zlib1g` `1:1.2.13.dfsg-1+deb12u1` or newer (CVE-2026-85091, CVE-2026-27171)
+- Admin skills `context-promotion`, `safe-bulk-change`, and `compatibility-governance`
+- `skills/get` can fetch a skill omitted from the edition listing
+- Stable tag promotion copies the manifest list, so both platforms stay
+
+### **v3.3.0: Skills over MCP**
 - SEP-2640 playbooks as `skill://` resources on FastMCP 4.2.6 (Python 3.11+)
 - Edition and OAuth scope filter the catalog; tool editions stay 40 / 43 / 68
 - Host notes: [ide-integration.md](ide-integration.md); design: [v3.3-roadmap.md](v3.3-roadmap.md)
@@ -336,7 +342,7 @@ When contributing to the MCP implementation documentation:
 2. **MCP Tools Reference**: Include comprehensive tool examples and usage patterns
 3. **Deployment**: Provide MCP-specific configuration and troubleshooting
 4. **Claude Desktop Integration**: Document best practices for AI-assisted workflows
-5. **Version Updates**: Keep version references current (latest: v3.3.0)
+5. **Version Updates**: Keep version references current (latest: v3.3.1)
 
 ---
 

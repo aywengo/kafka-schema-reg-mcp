@@ -1,6 +1,6 @@
 # Deployment Guide
 
-This guide covers deployment scenarios for the Kafka Schema Registry MCP Server **3.3.0** with **FastMCP 4.2+**, **MCP 2026-07-28**, the three runtime editions, Agent Skills, MRTR workflows, an optional fleet front, and the 3.0 security model, from local development to production environments.
+This guide covers deployment scenarios for the Kafka Schema Registry MCP Server **3.3.1** with **FastMCP 4.2+**, **MCP 2026-07-28**, the three runtime editions, Agent Skills, MRTR workflows, an optional fleet front, and the 3.0 security model, from local development to production environments.
 
 ## 🐳 Docker Deployment
 
@@ -35,10 +35,10 @@ docker run -p 38000:8000 \
 - `aywengo/kafka-schema-reg-mcp:stable` - Current stable release, `viewer` edition
 - `aywengo/kafka-schema-reg-mcp:stable-editor` - Stable `editor` edition
 - `aywengo/kafka-schema-reg-mcp:stable-admin` - Stable `admin` edition
-- `aywengo/kafka-schema-reg-mcp:3.3.0` - Pinned 3.3.0 `viewer` image
-- `aywengo/kafka-schema-reg-mcp:3.3.0-viewer` - Explicit 3.3.0 `viewer` image
-- `aywengo/kafka-schema-reg-mcp:3.3.0-editor` - Pinned 3.3.0 `editor` image
-- `aywengo/kafka-schema-reg-mcp:3.3.0-admin` - Pinned 3.3.0 `admin` image
+- `aywengo/kafka-schema-reg-mcp:3.3.1` - Pinned 3.3.1 `viewer` image
+- `aywengo/kafka-schema-reg-mcp:3.3.1-viewer` - Explicit 3.3.1 `viewer` image
+- `aywengo/kafka-schema-reg-mcp:3.3.1-editor` - Pinned 3.3.1 `editor` image
+- `aywengo/kafka-schema-reg-mcp:3.3.1-admin` - Pinned 3.3.1 `admin` image
 - `aywengo/kafka-schema-reg-mcp:latest-viewer` - Latest release, `viewer` edition
 - `aywengo/kafka-schema-reg-mcp:latest` - Alias of `:latest-viewer`
 - **Multi-Platform Support**: `linux/amd64` and `linux/arm64`
@@ -217,7 +217,7 @@ metadata:
   namespace: kafka-schema-registry
   labels:
     app: mcp-server
-    version: "3.3.0"
+    version: "3.3.1"
 spec:
   replicas: 3
   selector:
@@ -227,7 +227,7 @@ spec:
     metadata:
       labels:
         app: mcp-server
-        version: "3.3.0"
+        version: "3.3.1"
     spec:
       containers:
       - name: mcp-server
@@ -597,6 +597,10 @@ healthcheck:
 
 ## 🔄 Upgrade Guide
 
+### Upgrading to 3.3.1
+
+3.3.1 rebuilds the image with Debian `zlib1g` `1:1.2.13.dfsg-1+deb12u1` or newer (CVE-2026-85091, CVE-2026-27171) and adds three admin skills. Tool editions stay 40 / 43 / 68. No Schema Registry configuration changes are required. See the [changelog](../CHANGELOG.md).
+
 ### Upgrading to 3.3.0
 
 3.3.0 adds Agent Skills over MCP (SEP-2640) on FastMCP 4.2.6 and requires **Python 3.11+**. Tool editions stay 40 / 43 / 68. Hosts that load MCP skills need Claude Code 2.1.331+ or VS Code 1.147+ with `chat.agentHost.mcpSkills.enabled`. No Schema Registry configuration changes are required. See the [changelog](../CHANGELOG.md) and [ide-integration.md](ide-integration.md).
@@ -717,12 +721,12 @@ The project includes production-ready workflows:
 
 2. **Create Version Tag**:
    ```bash
-   git tag v3.3.0
-   git push origin v3.3.0
+   git tag v3.3.1
+   git push origin v3.3.1
    ```
 
 3. **Automated Process**: GitHub Actions handles building, testing, and publishing
 
 ---
 
-This deployment guide provides instructions for deploying Kafka Schema Registry MCP Server 3.3.0 with FastMCP 4.2+, the three editions, Agent Skills, MRTR workflows and the 3.0 security model across production environments.
+This deployment guide provides instructions for deploying Kafka Schema Registry MCP Server 3.3.1 with FastMCP 4.2+, the three editions, Agent Skills, MRTR workflows and the 3.0 security model across production environments.

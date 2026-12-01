@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-01
+
+Patch release. The production image ships Debian's zlib fix for
+CVE-2026-85091 and CVE-2026-27171. Admin gains three skills. Editions
+remain 40 / 43 / 68 tools.
+
 ### Added
 
 - **Three more Agent Skills (admin):** `context-promotion`, `safe-bulk-change`,
