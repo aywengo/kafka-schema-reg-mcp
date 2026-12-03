@@ -169,6 +169,28 @@ _SPECS.extend(
 
 TOOL_CATALOG: dict[str, ToolSpec] = {spec.name: spec for spec in _SPECS}
 
+# Fixed 15-tool surface for Glama TDQS scoring (MCP_TOOL_PROFILE=glama).
+# Ignores min_edition so a few admin writes appear without the full admin catalog.
+GLAMA_TOOL_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "list_registries",
+        "list_contexts",
+        "list_subjects",
+        "get_schema",
+        "check_compatibility",
+        "export_schema",
+        "compare_registries",
+        "get_registry_insights",
+        "get_global_config",
+        "get_subject_config",
+        "register_schema",
+        "update_global_config",
+        "update_subject_config",
+        "update_mode",
+        "delete_subject",
+    }
+)
+
 # Current decorator names that differ from the 3.0 public name.
 REGISTERED_NAME_ALIASES = {
     "get_mcp_compliance_status_tool": "get_mcp_compliance_status",

@@ -171,7 +171,10 @@ from schema_registry_common import (
     MultiRegistryManager,
 )
 from schema_registry_common import check_viewonly_mode as _check_viewonly_mode
-from schema_registry_common import public_error_message, redact_url_userinfo
+from schema_registry_common import (
+    public_error_message,
+    redact_url_userinfo,
+)
 from schema_validation import (
     create_error_response,
     create_success_response,
@@ -186,6 +189,7 @@ from statistics_tools import (
     get_registry_statistics_task_queue_tool,
 )
 from tool_catalog import TOOL_CATALOG, tools_for
+from tool_profile import resolve_tool_profile
 from tracing import ToolCallSpans
 from tracing import configure as configure_tracing
 from workflow_mcp_integration import (
@@ -358,9 +362,16 @@ active_fleet: Any = None
 mcp_config = get_fastmcp_config("Kafka Schema Registry Unified MCP Server")
 EDITION_RESOLUTION = resolve_edition()
 EDITION = EDITION_RESOLUTION.edition
+TOOL_PROFILE_RESOLUTION = resolve_tool_profile()
+TOOL_PROFILE = TOOL_PROFILE_RESOLUTION.profile
 # SEP-2640 skills: edition-filtered static playbooks under skills/.
 mcp_config["providers"] = [build_skills_provider(EDITION)]
-mcp: FastMCP = EditionGate(FastMCP(**mcp_config), EDITION, auth_enabled=ENABLE_AUTH)
+mcp: FastMCP = EditionGate(
+    FastMCP(**mcp_config),
+    EDITION,
+    auth_enabled=ENABLE_AUTH,
+    tool_profile=TOOL_PROFILE,
+)
 
 # SEP-2663 tasks extension. FastMCP 4 refuses to serve a task=True tool without it.
 TASKS_BACKEND = os.getenv("TASKS_BACKEND", "memory").strip().lower()
@@ -555,10 +566,11 @@ except Exception as e:
 @mcp.tool()
 def ping():
     """
-    Respond to MCP ping requests with pong.
+    Respond with ``pong`` and server health fields so clients can verify the process is alive.
 
-    This tool implements the standard MCP ping/pong protocol for server health checking.
-    MCP proxies and clients use this to verify that the server is alive and responding.
+    Use this for MCP health checks. Prefer registry tools such as ``test_registry_connection``
+    when you need Schema Registry connectivity rather than process liveness. Read-only and
+    idempotent; does not call Schema Registry.
     """
     return {
         "response": "pong",
@@ -590,7 +602,20 @@ async def compare_registries(
     *,
     context: Context,
 ):
-    """Compare two Schema Registry instances and show differences."""
+    """
+    Compare two Schema Registry instances and return subject, context, and optional config
+    differences.
+
+    Use this for a whole-registry diff. Use ``compare_contexts_across_registries`` when both
+    sides are a single named context, or ``find_missing_schemas`` when you only need subjects
+    present in the source and absent from the target. Read-only; does not mutate either registry.
+
+    Args:
+        source_registry: Source registry name, for example ``development``.
+        target_registry: Target registry name, for example ``production``.
+        include_contexts: When true, include context-level differences. Default true.
+        include_configs: When true, include compatibility and mode differences. Default false.
+    """
     return await compare_registries_tool(
         source_registry,
         target_registry,
@@ -611,7 +636,20 @@ async def compare_contexts_across_registries(
     *,
     context: Context,
 ):
-    """Compare contexts across two registries."""
+    """
+    Compare one context in the source registry with one context in the target registry and
+    return subject-level differences.
+
+    Use this when both sides are named contexts. Use ``compare_registries`` for a full
+    registry-to-registry diff. Read-only; does not mutate either registry.
+
+    Args:
+        source_registry: Source registry name, for example ``development``.
+        target_registry: Target registry name, for example ``production``.
+        source_context: Source context name, for example ``staging``.
+        target_context: Target context name, for example ``production``. Defaults to
+            ``source_context`` when omitted.
+    """
     return await compare_contexts_across_registries_tool(
         source_registry,
         target_registry,
@@ -625,7 +663,17 @@ async def compare_contexts_across_registries(
 
 @mcp.tool()
 async def find_missing_schemas(source_registry: str, target_registry: str, context: Optional[str] = None):
-    """Find schemas that exist in source registry but not in target registry."""
+    """
+    List subjects that exist in the source registry but not in the target registry.
+
+    Use this for a quick gap check before migration. Use ``compare_registries`` when you also
+    need version or config differences. Read-only; does not copy or register schemas.
+
+    Args:
+        source_registry: Source registry name, for example ``development``.
+        target_registry: Target registry name, for example ``production``.
+        context: Optional context filter, for example ``staging``. Omit to search all contexts.
+    """
     return await find_missing_schemas_tool(source_registry, target_registry, registry_manager, REGISTRY_MODE, context)
 
 
@@ -634,7 +682,13 @@ async def find_missing_schemas(source_registry: str, target_registry: str, conte
 
 @mcp.tool()
 def list_available_resources():
-    """List all available MCP resources and their usage patterns."""
+    """
+    List MCP resource URI patterns and how to use them for registry, schema, and subject reads.
+
+    Use this to discover resource URIs. Use ``generate_resource_templates`` when you already
+    know registry, context, and subject values and want concrete URIs. Read-only; does not call
+    Schema Registry.
+    """
     resources = {
         "registry_resources": {
             "registry://names": {
@@ -753,7 +807,15 @@ def list_available_resources():
 
 @mcp.tool()
 def suggest_resource_for_tool(tool_name: str):
-    """Suggest the appropriate resource to use instead of a removed tool."""
+    """
+    Suggest the MCP resource URI that replaces a removed or deprecated tool name.
+
+    Use this when a client still names an old tool. Use ``list_available_resources`` to browse
+    all patterns. Read-only; does not call Schema Registry.
+
+    Args:
+        tool_name: Former tool name, for example ``get_schema`` or ``list_subjects``.
+    """
     tool_to_resource_mapping = {
         "list_subjects": {
             "resource": "registry://{name}/subjects",
@@ -891,7 +953,17 @@ data = json.loads(result.contents[0].text)""",
 def generate_resource_templates(
     registry_name: Optional[str] = None, context: Optional[str] = None, subject: Optional[str] = None
 ):
-    """Generate resource URI templates for your specific configuration."""
+    """
+    Build concrete MCP resource URIs from registry, context, and subject values.
+
+    Use this after ``list_available_resources`` when you need filled-in URIs. Read-only; does
+    not call Schema Registry.
+
+    Args:
+        registry_name: Registry name, for example ``development``. Default ``default``.
+        context: Schema context name, for example ``production``. Default ``default``.
+        subject: Subject name, for example ``user-value``. Default ``example-subject``.
+    """
 
     # Use default registry name if not provided
     if not registry_name:
@@ -969,10 +1041,12 @@ except Exception as e:
 
 @mcp.tool()
 def list_registries():
-    """List all configured Schema Registry instances.
+    """
+    List configured Schema Registry instances with names and connection metadata.
 
-    NOTE: This tool is maintained for backward compatibility.
-    Consider using the 'registry://names' resource instead for better performance.
+    Use this first in multi-registry setups to learn valid ``registry`` values. Use
+    ``get_registry_info`` for one registry's details, or ``test_registry_connection`` /
+    ``test_all_registries`` to check connectivity. Read-only.
     """
     # Use the internal tool function
     return list_registries_tool(registry_manager, REGISTRY_MODE)
@@ -980,40 +1054,57 @@ def list_registries():
 
 @mcp.tool()
 def get_registry_info(registry: Optional[str] = None):
-    """Get detailed information about a specific registry.
+    """
+    Return connection and configuration details for one Schema Registry instance.
 
-    NOTE: This tool is maintained for backward compatibility.
-    Consider using the 'registry://info/{name}' resource instead for better performance.
+    Use this after ``list_registries`` when you need URL, auth type, and viewonly flags for a
+    single name. Use ``test_registry_connection`` to verify liveness. Read-only.
+
+    Args:
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
     """
     return get_registry_info_tool(registry_manager, REGISTRY_MODE, registry)
 
 
 @mcp.tool()
 def test_registry_connection(registry: Optional[str] = None):
-    """Test connection to a specific registry.
+    """
+    Test connectivity to one Schema Registry and return success or error details.
 
-    NOTE: This tool is maintained for backward compatibility.
-    Consider using the 'registry://status/{name}' resource instead for better performance.
+    Use this for a single registry. Use ``test_all_registries`` to probe every configured
+    instance. Read-only and idempotent.
+
+    Args:
+        registry: Registry name from ``list_registries``, for example ``production``.
+            Omit to use the default registry.
     """
     return test_registry_connection_tool(registry_manager, REGISTRY_MODE, registry)
 
 
 @mcp.tool()
 def test_all_registries():
-    """Test connections to all configured registries.
+    """
+    Test connectivity to every configured Schema Registry and return per-registry results.
 
-    NOTE: This tool is maintained for backward compatibility.
-    Consider using the 'registry://status' resource instead for better performance.
+    Use this for a fleet health check. Use ``test_registry_connection`` when you only care
+    about one name. Read-only and idempotent.
     """
     return test_all_registries_tool(registry_manager, REGISTRY_MODE)
 
 
 @mcp.tool()
 def list_subjects(context: Optional[str] = None, registry: Optional[str] = None):
-    """List all subjects, optionally filtered by context.
+    """
+    List subject names, optionally filtered by schema context, and return the subject list.
 
-    NOTE: This tool is maintained for backward compatibility.
-    Consider using the 'registry://{name}/subjects' resource instead for better performance.
+    Use this to discover subjects before ``get_schema`` or ``export_subject``. Use
+    ``list_contexts`` when you need context names first. Read-only.
+
+    Args:
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
     """
     return list_subjects_tool(
         registry_manager,
@@ -1033,10 +1124,19 @@ def get_schema(
     context: Optional[str] = None,
     registry: Optional[str] = None,
 ):
-    """Get a specific version of a schema.
+    """
+    Fetch one schema version for a subject and return the schema document plus metadata.
 
-    NOTE: This tool is maintained for backward compatibility.
-    Consider using the 'schema://{name}/{context}/{subject}' resource instead for better performance.
+    Use this when you know the subject and optional version. Use ``get_schema_by_id`` when you
+    only have a global schema id, or ``get_schema_versions`` to list version numbers first.
+    Read-only.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        version: Version number or ``latest``. Default ``latest``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
     """
     return get_schema_tool(
         subject,
@@ -1057,10 +1157,17 @@ def get_schema_versions(
     context: Optional[str] = None,
     registry: Optional[str] = None,
 ):
-    """Get all versions of a schema for a subject.
+    """
+    List all version numbers registered for a subject.
 
-    NOTE: This tool is maintained for backward compatibility.
-    Consider using the 'schema://{name}/{context}/{subject}/versions' resource instead for better performance.
+    Use this before ``get_schema`` when you need a specific historical version. Use
+    ``count_schema_versions`` when you only need the count. Read-only.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
     """
     return get_schema_versions_tool(
         subject,
@@ -1079,14 +1186,17 @@ def get_schema_by_id(
     schema_id: int,
     registry: Optional[str] = None,
 ):
-    """Get a schema by its globally unique ID.
+    """
+    Fetch a schema document by its globally unique schema id.
+
+    Use this when you have a schema id from a message header or prior registration. Use
+    ``get_schema`` when you know the subject name instead, or ``get_subjects_by_schema_id`` to
+    see which subjects reference the id. Read-only.
 
     Args:
-        schema_id: The globally unique schema ID
-        registry: Optional registry name (ignored in single-registry mode)
-
-    Returns:
-        Schema information including content, type, and metadata
+        schema_id: Global schema id, for example ``100001``.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
     """
     return get_schema_by_id_tool(
         schema_id,
@@ -1104,14 +1214,15 @@ def get_subjects_by_schema_id(
     schema_id: int,
     registry: Optional[str] = None,
 ):
-    """Get subjects and versions associated with a schema ID.
+    """
+    List subjects and versions that reference a global schema id.
+
+    Use this after ``get_schema_by_id`` when you need the subject mapping. Read-only.
 
     Args:
-        schema_id: The globally unique schema ID
-        registry: Optional registry name (ignored in single-registry mode)
-
-    Returns:
-        List of subject-version pairs that use this schema ID
+        schema_id: Global schema id, for example ``100001``.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
     """
     return get_subjects_by_schema_id_tool(
         schema_id,
@@ -1126,10 +1237,16 @@ def get_subjects_by_schema_id(
 
 @mcp.tool()
 def get_global_config(context: Optional[str] = None, registry: Optional[str] = None):
-    """Get global configuration settings.
+    """
+    Return the global compatibility configuration for a registry or context.
 
-    NOTE: This tool is maintained for backward compatibility.
-    Consider using the 'registry://{name}/config' resource instead for better performance.
+    Use this to inspect defaults before ``update_global_config`` or ``check_compatibility``.
+    Use ``get_subject_config`` for a per-subject override. Read-only.
+
+    Args:
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
     """
     return get_global_config_tool(
         registry_manager,
@@ -1144,10 +1261,16 @@ def get_global_config(context: Optional[str] = None, registry: Optional[str] = N
 
 @mcp.tool()
 def get_mode(context: Optional[str] = None, registry: Optional[str] = None):
-    """Get the current mode of the Schema Registry.
+    """
+    Return the current Schema Registry mode (``READWRITE``, ``READONLY``, or ``IMPORT``).
 
-    NOTE: This tool is maintained for backward compatibility.
-    Consider using the 'registry://mode' resource instead for better performance.
+    Use this before ``update_mode``. Use ``get_subject_mode`` for a per-subject mode override.
+    Read-only.
+
+    Args:
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
     """
     return get_mode_tool(
         registry_manager,
@@ -1162,10 +1285,15 @@ def get_mode(context: Optional[str] = None, registry: Optional[str] = None):
 
 @mcp.tool()
 def list_contexts(registry: Optional[str] = None):
-    """List all available schema contexts.
+    """
+    List schema context names in a registry.
 
-    NOTE: This tool is maintained for backward compatibility.
-    Consider using the 'registry://{name}/contexts' resource instead for better performance.
+    Use this to discover contexts before ``list_subjects`` or exports. Use ``count_contexts``
+    when you only need the count. Read-only.
+
+    Args:
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
     """
     return list_contexts_tool(
         registry_manager,
@@ -1183,10 +1311,18 @@ def get_subject_config(
     context: Optional[str] = None,
     registry: Optional[str] = None,
 ):
-    """Get configuration settings for a specific subject.
+    """
+    Return compatibility configuration for one subject, including overrides of the global
+    default.
 
-    NOTE: This tool is maintained for backward compatibility.
-    Consider using the 'subject://{name}/{context}/{subject}/config' resource instead for better performance.
+    Use this before ``update_subject_config`` or when diagnosing compatibility failures. Use
+    ``get_global_config`` for the registry-wide default. Read-only.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
     """
     return get_subject_config_tool(
         subject,
@@ -1206,10 +1342,17 @@ def get_subject_mode(
     context: Optional[str] = None,
     registry: Optional[str] = None,
 ):
-    """Get the operational mode for a specific subject.
+    """
+    Return the operational mode for one subject.
 
-    NOTE: This tool is maintained for backward compatibility.
-    Consider using the 'subject://{name}/{context}/{subject}/mode' resource instead for better performance.
+    Use this before ``update_subject_mode``. Use ``get_mode`` for the registry-wide mode.
+    Read-only.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
     """
     return get_subject_mode_tool(
         subject,
@@ -1238,7 +1381,22 @@ def register_schema(
     context: Optional[str] = None,
     registry: Optional[str] = None,
 ):
-    """Register a new schema version."""
+    """
+    Register a new schema version under a subject and return the assigned id and version.
+
+    Use this when the schema document is complete. Use ``register_schema_interactive`` when
+    fields are missing and the client can answer follow-up questions, or ``check_compatibility``
+    first to validate without registering. Writes a new version; blocked in viewonly mode.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        schema_definition: Schema document object, for example
+            ``{"type": "record", "name": "User", "fields": [{"name": "id", "type": "int"}]}``.
+        schema_type: Schema type ``AVRO``, ``JSON``, or ``PROTOBUF``. Default ``AVRO``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return register_schema_tool(
         subject,
         schema_definition,
@@ -1266,10 +1424,21 @@ async def register_schema_interactive(
     ctx: Context = None,
 ):
     """
-    Interactive schema registration with elicitation for missing field definitions.
+    Register a schema and elicit missing field definitions from the user when the document is
+    incomplete.
 
-    When schema_definition is incomplete or missing fields, this tool will
-    elicit the required information from the user interactively.
+    Use this only when the caller can answer interactive prompts. Use ``register_schema`` when
+    the full ``schema_definition`` is already known. Writes a new version after elicitation;
+    blocked in viewonly mode.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        schema_definition: Partial or full schema document object. Missing fields are elicited.
+        schema_type: Schema type ``AVRO``, ``JSON``, or ``PROTOBUF``. Default ``AVRO``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+        ctx: MCP request context used for elicitation. Provided by the server.
     """
     return await register_schema_interactive_impl(
         subject=subject,
@@ -1296,7 +1465,22 @@ def check_compatibility(
     context: Optional[str] = None,
     registry: Optional[str] = None,
 ):
-    """Check if a schema is compatible with the latest version."""
+    """
+    Check whether a schema document is compatible with the latest subject version and return
+    ``is_compatible`` plus messages.
+
+    Use this before ``register_schema``. Use ``check_compatibility_interactive`` only when the
+    caller can answer follow-up questions about how to resolve a conflict. Read-only; does not
+    register anything.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        schema_definition: Proposed schema document object to validate.
+        schema_type: Schema type ``AVRO``, ``JSON``, or ``PROTOBUF``. Default ``AVRO``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return check_compatibility_tool(
         subject,
         schema_definition,
@@ -1324,10 +1508,20 @@ async def check_compatibility_interactive(
     ctx: Context = None,
 ):
     """
-    Interactive compatibility checking with elicitation for resolution options.
+    Check schema compatibility and elicit resolution preferences when the check fails.
 
-    When compatibility issues are found, this tool will elicit resolution
-    preferences from the user.
+    Use this only when the caller can answer interactive prompts. Use ``check_compatibility``
+    for a non-interactive pass/fail result. Read-only regarding registration; may prompt the
+    user.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        schema_definition: Proposed schema document object to validate.
+        schema_type: Schema type ``AVRO``, ``JSON``, or ``PROTOBUF``. Default ``AVRO``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+        ctx: MCP request context used for elicitation. Provided by the server.
     """
     return await check_compatibility_interactive_impl(
         subject=subject,
@@ -1353,7 +1547,19 @@ async def check_compatibility_interactive(
 
 @mcp.tool()
 def update_global_config(compatibility: str, context: Optional[str] = None, registry: Optional[str] = None):
-    """Update global configuration settings."""
+    """
+    Set the global compatibility level for a registry or context and return the updated config.
+
+    Use this to change registry-wide defaults. Use ``update_subject_config`` for one subject.
+    Mutates configuration; admin edition and not viewonly.
+
+    Args:
+        compatibility: Compatibility level, for example ``BACKWARD``, ``FORWARD``, ``FULL``,
+            or ``NONE``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return update_global_config_tool(
         compatibility,
         registry_manager,
@@ -1373,7 +1579,19 @@ def update_global_config(compatibility: str, context: Optional[str] = None, regi
 def update_subject_config(
     subject: str, compatibility: str, context: Optional[str] = None, registry: Optional[str] = None
 ):
-    """Update configuration settings for a specific subject."""
+    """
+    Set the compatibility level for one subject and return the updated subject config.
+
+    Use this for a per-subject override. Use ``update_global_config`` for the registry default.
+    Mutates configuration; admin edition and not viewonly.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        compatibility: Compatibility level, for example ``BACKWARD`` or ``FULL``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return update_subject_config_tool(
         subject,
         compatibility,
@@ -1397,7 +1615,20 @@ def add_subject_alias(
     context: Optional[str] = None,
     registry: Optional[str] = None,
 ):
-    """Create a subject alias to an existing subject (not available in SLIM/VIEWONLY)."""
+    """
+    Create a subject alias that points at an existing subject and return the alias mapping.
+
+    Use this to add an alternate subject name. Use ``delete_subject_alias`` to remove one.
+    Writes registry metadata; blocked in viewonly mode.
+
+    Args:
+        alias: New alias subject name, for example ``user-value-alias``.
+        existing_subject: Existing subject the alias should resolve to, for example
+            ``user-value``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return add_subject_alias_tool(
         alias,
         existing_subject,
@@ -1417,7 +1648,18 @@ def delete_subject_alias(
     context: Optional[str] = None,
     registry: Optional[str] = None,
 ):
-    """Delete a subject alias (not available in SLIM/VIEWONLY)."""
+    """
+    Delete a subject alias and return whether the alias was removed.
+
+    Use this to remove an alias created with ``add_subject_alias``. Destructive; does not
+    delete the target subject itself.
+
+    Args:
+        alias: Alias subject name to remove, for example ``user-value-alias``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return delete_subject_alias_tool(
         alias,
         registry_manager,
@@ -1438,7 +1680,19 @@ def delete_subject_alias(
 
 @mcp.tool()
 def update_mode(mode: str, context: Optional[str] = None, registry: Optional[str] = None):
-    """Update the mode of the Schema Registry."""
+    """
+    Set the Schema Registry mode and return the mode now in effect.
+
+    Use this for registry-wide ``READWRITE``, ``READONLY``, or ``IMPORT``. Use
+    ``update_subject_mode`` for a per-subject override, or ``get_mode`` to inspect first.
+    Mutates registry mode; admin edition.
+
+    Args:
+        mode: Registry mode ``READWRITE``, ``READONLY``, or ``IMPORT``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return update_mode_tool(
         mode,
         registry_manager,
@@ -1456,7 +1710,19 @@ def update_mode(mode: str, context: Optional[str] = None, registry: Optional[str
 
 @mcp.tool()
 def update_subject_mode(subject: str, mode: str, context: Optional[str] = None, registry: Optional[str] = None):
-    """Update the mode for a specific subject."""
+    """
+    Set the operational mode for one subject and return the updated mode.
+
+    Use this for a per-subject override. Use ``update_mode`` for the registry-wide mode.
+    Mutates subject mode; admin edition.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        mode: Subject mode ``READWRITE``, ``READONLY``, or ``IMPORT``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return update_subject_mode_tool(
         subject,
         mode,
@@ -1476,7 +1742,17 @@ def update_subject_mode(subject: str, mode: str, context: Optional[str] = None, 
 # Create context is kept even in SLIM_MODE for essential operations
 @mcp.tool()
 def create_context(context: str, registry: Optional[str] = None):
-    """Create a new schema context."""
+    """
+    Create a schema context and return the created context name.
+
+    Use this when the context name is known. Use ``create_context_interactive`` when metadata
+    such as owner or environment should be elicited. Writes a new context; admin edition.
+
+    Args:
+        context: New context name, for example ``staging``.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return create_context_tool(
         context,
         registry_manager,
@@ -1502,10 +1778,20 @@ async def create_context_interactive(
     ctx: Context = None,
 ):
     """
-    Interactive context creation with elicitation for metadata.
+    Create a schema context and elicit optional metadata when values are missing.
 
-    When context metadata is not provided, this tool will elicit
-    organizational information from the user.
+    Use this only when the caller can answer interactive prompts. Use ``create_context`` when
+    only the context name is required. Writes a new context; admin edition.
+
+    Args:
+        context: New context name, for example ``staging``.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+        description: Optional human-readable description, for example ``QA isolation``.
+        owner: Optional owner identifier, for example ``payments-team``.
+        environment: Optional environment label, for example ``staging``.
+        tags: Optional tag list, for example ``["pci", "shared"]``.
+        ctx: MCP request context used for elicitation. Provided by the server.
     """
     return await create_context_interactive_impl(
         context=context,
@@ -1529,7 +1815,17 @@ async def create_context_interactive(
 
 @mcp.tool()
 def delete_context(context: str, registry: Optional[str] = None):
-    """Delete a schema context."""
+    """
+    Delete a schema context and return the deletion result.
+
+    Use this after subjects in the context are cleared. Prefer ``clear_context_batch`` when
+    subjects must be removed first. Destructive; admin edition.
+
+    Args:
+        context: Context name to delete, for example ``staging``.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return delete_context_tool(
         context,
         registry_manager,
@@ -1545,13 +1841,18 @@ def delete_context(context: str, registry: Optional[str] = None):
 async def delete_subject(
     subject: str, context: Optional[str] = None, registry: Optional[str] = None, permanent: bool = False
 ):
-    """Delete a subject and all its versions.
+    """
+    Delete a subject and its versions, returning the deleted version numbers.
+
+    Use this to remove a subject permanently or soft-delete versions. Prefer exports or
+    migration tools before destructive cleanup. Destructive; admin edition and not viewonly.
 
     Args:
-        subject: The subject name to delete
-        context: Optional schema context
-        registry: Optional registry name
-        permanent: If True, perform a hard delete (removes all metadata including schema ID)
+        subject: Schema Registry subject name, for example ``user-value``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+        permanent: When true, permanently delete; otherwise soft-delete. Default false.
     """
     return await delete_subject_tool(
         subject,
@@ -1578,7 +1879,20 @@ def export_schema(
     format: str = "json",
     registry: Optional[str] = None,
 ):
-    """Export a single schema in the specified format."""
+    """
+    Export one schema version in a chosen format and return the export payload.
+
+    Use this for a single subject version. Use ``export_subject`` for all versions of a
+    subject, or ``export_context`` / ``export_global`` for larger scopes. Read-only.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        version: Version number or ``latest``. Default ``latest``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        format: Export format, for example ``json`` or ``avro_idl``. Default ``json``.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return export_schema_tool(subject, registry_manager, REGISTRY_MODE, version, context, format, registry)
 
 
@@ -1591,7 +1905,21 @@ def export_subject(
     include_versions: str = "all",
     registry: Optional[str] = None,
 ):
-    """Export all versions of a subject."""
+    """
+    Export all versions of one subject and return the export document.
+
+    Use this for one subject. Use ``export_schema`` for a single version, or ``export_context``
+    for every subject in a context. Read-only.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        include_metadata: Include metadata in the export. Default true.
+        include_config: Include subject config in the export. Default true.
+        include_versions: Which versions to include, for example ``all`` or ``latest``.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return export_subject_tool(
         subject,
         registry_manager,
@@ -1617,7 +1945,20 @@ async def export_context(
     *,
     mcp_context: Context,
 ):
-    """Export all subjects within a context."""
+    """
+    Export every subject in a context and return the export document.
+
+    Use this for one context. Use ``export_global`` for the whole registry, or
+    ``export_subject`` for a single subject. Read-only.
+
+    Args:
+        context: Schema context name, for example ``production``.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+        include_metadata: Include metadata in the export. Default true.
+        include_config: Include config in the export. Default true.
+        include_versions: Which versions to include, for example ``all`` or ``latest``.
+    """
     return await export_context_tool(
         context,
         registry_manager,
@@ -1639,7 +1980,19 @@ async def export_global(
     *,
     mcp_context: Context,
 ):
-    """Export all contexts and schemas from a registry."""
+    """
+    Export all contexts and schemas from a registry and return the export document.
+
+    Use this for a full registry backup. Use ``export_global_interactive`` when export
+    preferences should be elicited, or ``export_context`` for one context. Read-only.
+
+    Args:
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+        include_metadata: Include metadata in the export. Default true.
+        include_config: Include config in the export. Default true.
+        include_versions: Which versions to include, for example ``all`` or ``latest``.
+    """
     return await export_global_tool(
         registry_manager,
         REGISTRY_MODE,
@@ -1665,10 +2018,22 @@ async def export_global_interactive(
     ctx: Context = None,
 ):
     """
-    Interactive global export with elicitation for export preferences.
+    Export an entire registry after eliciting format and packaging preferences from the user.
 
-    When export preferences are not specified, this tool will elicit
-    the required configuration from the user.
+    Use this only when the caller can answer interactive prompts. Use ``export_global`` when
+    preferences are already known. Read-only regarding registry data; may prompt the user.
+
+    Args:
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+        include_metadata: Include metadata in the export. Default true.
+        include_config: Include config in the export. Default true.
+        include_versions: Which versions to include, for example ``all`` or ``latest``.
+        format: Preferred export format, for example ``json``.
+        compression: Compression preference, for example ``none`` or ``gzip``.
+        output_format: Output packaging preference, for example ``single_file``.
+        schemas_per_file: Optional batch size when splitting files, for example ``100``.
+        ctx: MCP request context used for elicitation. Provided by the server.
     """
     # Handle backward compatibility parameters
     if output_format is not None and format is None:
@@ -1708,9 +2073,25 @@ async def migrate_schema(
     migrate_all_versions: bool = False,
     progress: Progress = Progress(),
 ):
-    """Migrate a schema from one registry to another.
+    """
+    Migrate one subject's schemas from a source registry to a target registry and return the
+    migration result.
 
-    Uses FastMCP background tasks API (SEP-1686) for async execution with progress tracking.
+    Use this for a single subject with known options. Use ``migrate_schema_interactive`` when
+    preferences should be elicited, or ``migrate_context`` for an entire context. May write to
+    the target registry; supports ``dry_run``.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        source_registry: Source registry name, for example ``development``.
+        target_registry: Target registry name, for example ``production``.
+        dry_run: When true, report actions without writing. Default true.
+        preserve_ids: Attempt to preserve schema ids. Default true.
+        source_context: Source context name, for example ``staging``.
+        target_context: Target context name, for example ``production``.
+        versions: Optional explicit version list, for example ``[1, 2]``.
+        migrate_all_versions: When true, migrate every version. Default false.
+        progress: MCP progress reporter. Provided by the server for long-running tasks.
     """
     return await migrate_schema_tool(
         subject=subject,
@@ -1737,11 +2118,20 @@ async def restore_bundle(
     context: Optional[str] = None,
     subject: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Apply an export document to one registry.
+    """
+    Apply an export document to a target registry and return the restore result.
 
-    Reads an export_global, export_context, or export_subject document.
-    Dry-run unless apply is true. Preserves schema ids. migrate_schema remains
-    the live-to-live copy between two registries.
+    Use this to load a previously exported bundle. Prefer ``dry``-style review with
+    ``apply=false`` before writing. May create or update schemas on the target; destructive
+    when applying.
+
+    Args:
+        bundle: Export document object previously produced by an export tool.
+        target: Target registry name, for example ``production``.
+        apply: When true, write changes; when false, preview only. Default false.
+        accept_new_ids: Allow the target to assign new schema ids. Default false.
+        context: Optional context override, for example ``production``.
+        subject: Optional single-subject filter, for example ``user-value``.
     """
     report = await restore(
         bundle,
@@ -1766,9 +2156,22 @@ async def migrate_context(
     migrate_all_versions: bool = True,
     progress: Progress = Progress(),
 ):
-    """Guide for migrating an entire context using Docker-based tools.
+    """
+    Migrate an entire context between registries using the Docker-based migration path and
+    return guidance or results.
 
-    Uses FastMCP background tasks API (SEP-1686) for async execution with progress tracking.
+    Use this for whole-context moves. Use ``migrate_schema`` for one subject, or
+    ``migrate_context_interactive`` when options should be elicited. May write to the target.
+
+    Args:
+        source_registry: Source registry name, for example ``development``.
+        target_registry: Target registry name, for example ``production``.
+        context: Source context name, for example ``staging``.
+        target_context: Target context name, for example ``production``.
+        preserve_ids: Attempt to preserve schema ids. Default true.
+        dry_run: When true, report actions without writing. Default true.
+        migrate_all_versions: When true, migrate every version. Default true.
+        progress: MCP progress reporter. Provided by the server for long-running tasks.
     """
     return await migrate_context_tool(
         source_registry,
@@ -1797,10 +2200,23 @@ async def migrate_schema_interactive(
     dry_run: Optional[bool] = None,
     ctx: Context = None,
 ):
-    """Interactive schema migration that asks for missing preferences.
+    """
+    Migrate one subject after eliciting missing migration preferences from the user.
 
-    Modern clients get a multi-round-trip form; legacy clients get
-    ``elicitation/create``. Declining returns a structured error.
+    Use this only when the caller can answer interactive prompts. Use ``migrate_schema`` when
+    all options are already known. May write to the target after elicitation.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        source_registry: Source registry name, for example ``development``.
+        target_registry: Target registry name, for example ``production``.
+        source_context: Source context name, for example ``staging``.
+        target_context: Target context name, for example ``production``.
+        versions: Optional explicit version list, for example ``[1, 2]``.
+        migrate_all_versions: When true, migrate every version.
+        preserve_ids: Attempt to preserve schema ids.
+        dry_run: When true, report actions without writing.
+        ctx: MCP request context used for elicitation. Provided by the server.
     """
     return await migrate_schema_interactive_impl(
         subject=subject,
@@ -1833,10 +2249,20 @@ async def migrate_context_interactive(
     ctx: Context = None,
 ):
     """
-    Interactive context migration with elicitation for missing preferences.
+    Migrate a context after eliciting missing migration preferences from the user.
 
-    When migration preferences are not specified, this tool will elicit
-    the required configuration from the user.
+    Use this only when the caller can answer interactive prompts. Use ``migrate_context`` when
+    options are already known. May write to the target after elicitation.
+
+    Args:
+        source_registry: Source registry name, for example ``development``.
+        target_registry: Target registry name, for example ``production``.
+        context: Source context name, for example ``staging``.
+        target_context: Target context name, for example ``production``.
+        preserve_ids: Attempt to preserve schema ids.
+        dry_run: When true, report actions without writing.
+        migrate_all_versions: When true, migrate every version.
+        ctx: MCP request context used for elicitation. Provided by the server.
     """
     return await migrate_context_interactive_impl(
         source_registry=source_registry,
@@ -1864,10 +2290,20 @@ async def clear_context_batch(
     dry_run: bool = True,
     progress: Progress = Progress(),
 ):
-    """Clear all subjects in a context using application-level batch operations.
+    """
+    Delete all subjects in one context via batch operations and optionally delete the context.
 
-    ⚠️  APPLICATION-LEVEL BATCHING: Uses individual requests per MCP 2025-11-25 compliance.
-    Uses FastMCP background tasks API (SEP-1686) for async execution.
+    Use this for destructive cleanup of a single context. Use
+    ``clear_multiple_contexts_batch`` for several contexts, and prefer ``dry_run=true`` first.
+    Destructive; admin edition.
+
+    Args:
+        context: Context name to clear, for example ``staging``.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+        delete_context_after: When true, delete the empty context afterward. Default false.
+        dry_run: When true, report actions without deleting. Default true.
+        progress: MCP progress reporter. Provided by the server for long-running tasks.
     """
     return await clear_context_batch_tool(
         context,
@@ -1888,10 +2324,20 @@ async def clear_multiple_contexts_batch(
     dry_run: bool = True,
     progress: Progress = Progress(),
 ):
-    """Clear multiple contexts in a registry using application-level batch operations.
+    """
+    Delete subjects across multiple contexts via batch operations and optionally delete the
+    contexts.
 
-    ⚠️  APPLICATION-LEVEL BATCHING: Uses individual requests per MCP 2025-11-25 compliance.
-    Uses FastMCP background tasks API (SEP-1686) for async execution.
+    Use this for multi-context cleanup. Use ``clear_context_batch`` for one context, and
+    prefer ``dry_run=true`` first. Destructive; admin edition.
+
+    Args:
+        contexts: Context names to clear, for example ``["tmp", "scratch"]``.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+        delete_contexts_after: When true, delete empty contexts afterward. Default false.
+        dry_run: When true, report actions without deleting. Default true.
+        progress: MCP progress reporter. Provided by the server for long-running tasks.
     """
     return await clear_multiple_contexts_batch_tool(
         contexts,
@@ -1923,10 +2369,19 @@ try:
         ctx: Context = None,
     ):
         """
-        Start the interactive Bulk Operations Wizard for admin tasks.
+        Start the interactive Bulk Operations Wizard and return a guided plan for admin bulk
+        tasks.
 
-        Guides through safe execution of operations across multiple schemas.
-        Supports schema updates, migrations, cleanup, and configuration changes.
+        Use this when the operation type is unknown and the caller can answer prompts. Use
+        ``bulk_schema_update``, ``bulk_schema_cleanup``, ``bulk_schema_migration``, or
+        ``bulk_configuration_update`` when the operation is already chosen. Read-only planner
+        until a bulk write tool runs.
+
+        Args:
+            operation_type: Optional operation kind, for example ``update``, ``cleanup``,
+                ``migration``, or ``configuration``.
+            dry_run: When true, prefer preview-only defaults. Default true.
+            ctx: MCP request context used for elicitation. Provided by the server.
         """
         from bulk_operations_wizard import BulkOperationType
 
@@ -1942,7 +2397,18 @@ try:
         items: list,
         parameters: Optional[dict] = None,
     ):
-        """Preview the changes a bulk operation would make without executing it."""
+        """
+        Preview the subject-level changes a bulk operation would make without executing it.
+
+        Use this before ``bulk_schema_update``, ``bulk_schema_cleanup``, or related bulk writes.
+        Read-only; does not mutate the registry.
+
+        Args:
+            operation_type: Bulk operation kind, for example ``update`` or ``cleanup``.
+            items: Subject or context identifiers the operation would touch.
+            parameters: Optional operation parameters object, for example
+                ``{"keep_versions": 3}``.
+        """
         return await handle_bulk_operations_tool(
             bulk_wizard,
             "preview_bulk_operation",
@@ -1957,10 +2423,18 @@ try:
         batch_size: int = 10,
     ):
         """
-        Update schemas in bulk with interactive guidance.
+        Update many schemas matching a pattern (compatibility, naming, or metadata) and return
+        the batch result.
 
-        Supports compatibility settings, naming conventions, and metadata updates.
-        Pattern matching supported (e.g., test-*, deprecated-*).
+        Use this for patterned updates. Use ``preview_bulk_operation`` first, or
+        ``bulk_operations_wizard`` when the update type is unclear. Prefer ``dry_run=true`` before
+        writing. May mutate many subjects; admin edition.
+
+        Args:
+            pattern: Subject name pattern, for example ``test-*`` or ``deprecated-*``.
+            update_type: Update kind, for example ``compatibility``. Default ``compatibility``.
+            dry_run: When true, report actions without writing. Default true.
+            batch_size: Subjects per batch, for example ``10``. Default 10.
         """
         return await handle_bulk_operations_tool(
             bulk_wizard,
@@ -1977,10 +2451,18 @@ try:
         force: bool = False,
     ):
         """
-        Clean up schemas in bulk with safety checks.
+        Clean up many schemas (test, deprecated, or old versions) with consumer safety checks.
 
-        Detects active consumers and provides options for handling them.
-        Supports test schema cleanup, deprecated schema removal, and version purging.
+        Use this for patterned deletion or version pruning. Use ``preview_bulk_operation`` first,
+        and prefer ``force=false`` with ``check_consumers=true``. Destructive; admin edition.
+
+        Args:
+            cleanup_type: Cleanup kind, for example ``test``, ``deprecated``, or ``versions``.
+                Default ``test``.
+            pattern: Optional subject pattern, for example ``test-*``.
+            keep_versions: Recent versions to retain when pruning, for example ``3``. Default 3.
+            check_consumers: When true, detect active consumers before cleanup. Default true.
+            force: When true, proceed even if consumers are detected. Default false.
         """
         return await handle_bulk_operations_tool(
             bulk_wizard,
@@ -2005,10 +2487,21 @@ try:
         dry_run: bool = True,
     ):
         """
-        Migrate schemas between contexts or registries.
+        Migrate many schemas between contexts or registries by pattern and return the batch
+        result.
 
-        Supports pattern-based selection and maintains schema IDs.
-        Includes preview and rollback capabilities.
+        Use this for patterned multi-subject moves. Use ``migrate_schema`` for one subject, or
+        ``migrate_context`` for a whole context. Prefer ``dry_run=true`` first. May write to the
+        target; admin edition.
+
+        Args:
+            source_context: Source context name, for example ``staging``.
+            target_context: Target context name, for example ``production``.
+            source_registry: Source registry name, for example ``development``.
+            target_registry: Target registry name, for example ``production``.
+            schema_pattern: Optional subject pattern, for example ``user-*``.
+            preserve_ids: Attempt to preserve schema ids. Default true.
+            dry_run: When true, report actions without writing. Default true.
         """
         return await handle_bulk_operations_tool(
             bulk_wizard,
@@ -2033,9 +2526,19 @@ try:
         dry_run: bool = True,
     ):
         """
-        Update configuration settings across multiple schemas or contexts.
+        Update configuration across many schemas or contexts and return the batch result.
 
-        Supports security policies, retention settings, and access controls.
+        Use this for patterned config changes. Use ``update_global_config`` or
+        ``update_subject_config`` for a single target, and prefer ``dry_run=true`` first. May
+        mutate configuration; admin edition.
+
+        Args:
+            config_type: Configuration category, for example ``security`` or ``retention``.
+                Default ``security``.
+            target_type: Target kind, for example ``schemas`` or ``contexts``. Default ``schemas``.
+            pattern: Optional name pattern, for example ``payments-*``.
+            settings: Settings object to apply, for example ``{"compatibility": "BACKWARD"}``.
+            dry_run: When true, report actions without writing. Default true.
         """
         return await handle_bulk_operations_tool(
             bulk_wizard,
@@ -2063,13 +2566,34 @@ except Exception as e:
 
 @mcp.tool()
 def count_contexts(registry: Optional[str] = None):
-    """Count the number of contexts in a registry."""
+    """
+    Return the number of schema contexts in a registry.
+
+    Use this for a quick count. Use ``list_contexts`` to get the names, or
+    ``get_registry_insights`` for a broader diagnostic. Read-only.
+
+    Args:
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return count_contexts_tool(registry_manager, REGISTRY_MODE, registry)
 
 
 @mcp.tool(task=True)
 async def count_schemas(context: Optional[str] = None, registry: Optional[str] = None, progress: Progress = Progress()):
-    """Count the number of schemas in a context or registry."""
+    """
+    Return the number of schemas in a context or across a registry.
+
+    Use this for a quick count. Use ``list_subjects`` for names, or ``get_registry_statistics``
+    / ``get_registry_insights`` for richer metrics. Read-only; may run as a long task.
+
+    Args:
+        context: Schema context name, for example ``production``. Omit to count the whole
+            registry.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+        progress: MCP progress reporter. Provided by the server for long-running tasks.
+    """
     # Use background task version for better performance when counting across multiple contexts
     if not SLIM_MODE and context is None:
         # Multiple contexts - use optimized async version with background tasks
@@ -2083,7 +2607,18 @@ async def count_schemas(context: Optional[str] = None, registry: Optional[str] =
 
 @mcp.tool()
 def count_schema_versions(subject: str, context: Optional[str] = None, registry: Optional[str] = None):
-    """Count the number of versions for a specific schema."""
+    """
+    Return how many versions exist for one subject.
+
+    Use this for a quick count. Use ``get_schema_versions`` to list the version numbers.
+    Read-only.
+
+    Args:
+        subject: Schema Registry subject name, for example ``user-value``.
+        context: Schema context name, for example ``production``. Omit for the default context.
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+    """
     return count_schema_versions_tool(subject, registry_manager, REGISTRY_MODE, context, registry)
 
 
@@ -2094,7 +2629,19 @@ def count_schema_versions(subject: str, context: Optional[str] = None, registry:
 async def get_registry_statistics(
     registry: Optional[str] = None, include_context_details: bool = True, progress: Progress = Progress()
 ):
-    """Get comprehensive statistics about a registry."""
+    """
+    Return aggregate registry statistics such as subject and schema counts.
+
+    Use this for high-level totals. Use ``get_registry_insights`` for version sprawl,
+    compatibility overrides, and dangling references, or the ``count_*`` tools for a single
+    number. Read-only; may run as a long task.
+
+    Args:
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+        include_context_details: When true, include per-context breakdowns. Default false.
+        progress: MCP progress reporter. Provided by the server for long-running tasks.
+    """
     # Always use background task version for better performance due to complexity
     return await get_registry_statistics_task_queue_tool(
         registry_manager, REGISTRY_MODE, registry, include_context_details, progress=progress
@@ -2109,9 +2656,21 @@ async def get_registry_insights(
     version_sprawl_threshold: int = 20,
     progress: Progress = Progress(),
 ):
-    """Report version spread, schema types, compatibility overrides and dangling references for a registry.
+    """
+    Report version spread, schema types, compatibility overrides, and dangling references for
+    a registry.
 
-    A point-in-time snapshot of registry state. Usage, consumer and historical data are not available.
+    Use this for diagnostics. Use ``get_registry_statistics`` for simple totals, or
+    ``count_schemas`` / ``count_contexts`` for a single number. Point-in-time snapshot;
+    usage and consumer history are not included. Read-only; may run as a long task.
+
+    Args:
+        registry: Registry name from ``list_registries``, for example ``development``.
+            Omit to use the default registry.
+        context: Optional context filter, for example ``production``.
+        top_n: How many top subjects to include in sprawl samples, for example ``10``.
+        version_sprawl_threshold: Version count that flags sprawl, for example ``20``.
+        progress: MCP progress reporter. Provided by the server for long-running tasks.
     """
     return await get_registry_insights_tool(
         registry_manager,
@@ -2129,7 +2688,12 @@ async def get_registry_insights(
 
 @mcp.tool()
 def list_elicitation_requests():
-    """List all pending elicitation requests."""
+    """
+    List pending elicitation requests waiting for user input.
+
+    Use this while an interactive tool is paused. Use ``get_elicitation_request`` for one
+    request's details. Read-only regarding Schema Registry; inspects local elicitation state.
+    """
     try:
         requests = elicitation_manager.list_pending_requests()
         return {
@@ -2148,7 +2712,15 @@ def list_elicitation_requests():
 
 @mcp.tool()
 def get_elicitation_request(request_id: str):
-    """Get details of a specific elicitation request."""
+    """
+    Return details for one pending elicitation request.
+
+    Use this after ``list_elicitation_requests``. Use ``submit_elicitation_response`` to
+    answer, or ``cancel_elicitation_request`` to drop it.
+
+    Args:
+        request_id: Elicitation request id, for example ``elicit-123``.
+    """
     try:
         request = elicitation_manager.get_request(request_id)
         if not request:
@@ -2177,7 +2749,15 @@ def get_elicitation_request(request_id: str):
 @mcp.tool()
 @structured_output("cancel_elicitation_request", fallback_on_error=True)
 def cancel_elicitation_request(request_id: str):
-    """Cancel a pending elicitation request."""
+    """
+    Cancel one pending elicitation request and return the cancellation result.
+
+    Use this to abort an interactive prompt. Use ``submit_elicitation_response`` when the user
+    answered instead.
+
+    Args:
+        request_id: Elicitation request id, for example ``elicit-123``.
+    """
     try:
         cancelled = elicitation_manager.cancel_request(request_id)
         if cancelled:
@@ -2203,7 +2783,11 @@ def cancel_elicitation_request(request_id: str):
 @mcp.tool()
 @structured_output("get_elicitation_status", fallback_on_error=True)
 def get_elicitation_status():
-    """Get the status of the elicitation system."""
+    """
+    Return whether the elicitation subsystem is active and how many requests are pending.
+
+    Use this for a quick status check. Use ``list_elicitation_requests`` for the request list.
+    """
     try:
         pending_requests = elicitation_manager.list_pending_requests()
         return {
@@ -2242,10 +2826,15 @@ async def submit_elicitation_response(
     complete: bool = True,
 ):
     """
-    Submit a response to an elicitation request.
+    Submit a user's answer to a pending elicitation request and optionally mark it complete.
 
-    This tool handles both regular elicitation responses and multi-step workflow responses.
-    When a workflow is in progress, it will automatically advance to the next step.
+    Use this after ``get_elicitation_request``. Use ``cancel_elicitation_request`` to abort
+    instead.
+
+    Args:
+        request_id: Elicitation request id, for example ``elicit-123``.
+        response_data: Response payload object matching the elicited fields.
+        complete: When true, mark the request finished. Default true.
     """
     from elicitation import ElicitationResponse
 
@@ -2310,7 +2899,12 @@ async def submit_elicitation_response(
 
 @mcp.tool()
 def list_available_workflows():
-    """List all available multi-step workflows for complex operations."""
+    """
+    List multi-step workflow definitions available for guided Schema Registry operations.
+
+    Use this to discover workflow ids before ``get_workflow_status`` or guided_* starters.
+    Read-only; does not start a workflow.
+    """
     try:
         if "multi_step_manager" not in globals() or not multi_step_manager:
             return create_error_response(
@@ -2351,7 +2945,15 @@ def list_available_workflows():
 
 @mcp.tool()
 def get_workflow_status(workflow_id: Optional[str] = None):
-    """Get the status of active workflows."""
+    """
+    Return status for active multi-step workflows, optionally filtered by workflow id.
+
+    Use this after starting a guided workflow. Use ``list_available_workflows`` to see
+    definitions.
+
+    Args:
+        workflow_id: Optional workflow id, for example ``schema-evolution``.
+    """
     try:
         if "multi_step_manager" not in globals() or not multi_step_manager:
             return create_error_response(
@@ -2605,9 +3207,11 @@ def get_mcp_compliance_status():
 
 @mcp.tool()
 def get_mcp_compliance_status_tool():
-    """Get MCP 2026-07-28 specification compliance status and configuration details.
+    """
+    Return MCP protocol compliance status, negotiated version, and configuration details.
 
-    Returns information about JSON-RPC batching status, protocol version, header validation, and migration guidance.
+    Use this when debugging client compatibility. Prefer domain tools such as
+    ``list_registries`` for Schema Registry work. Read-only; does not call Schema Registry.
     """
     return _internal_get_mcp_compliance_status()
 
@@ -2661,7 +3265,15 @@ if not SLIM_MODE or REGISTRY_MODE == "single":
 
     @mcp.tool()
     def set_default_registry(registry_name: str):
-        """Set the default registry."""
+        """
+        Set the default registry name used when tool calls omit ``registry``.
+
+        Use this in multi-registry mode to change the implicit target. Use ``get_default_registry``
+        to inspect the current default.
+
+        Args:
+            registry_name: Registry name from ``list_registries``, for example ``production``.
+        """
         return set_default_registry_tool(registry_name)
 
 
@@ -2707,7 +3319,12 @@ def get_default_registry_tool():
 
 @mcp.tool()
 def get_default_registry():
-    """Get the current default registry."""
+    """
+    Return the current default registry name used when tool calls omit ``registry``.
+
+    Use this before multi-registry operations. Use ``list_registries`` to see all configured
+    names. Read-only.
+    """
     return get_default_registry_tool()
 
 
@@ -2780,25 +3397,26 @@ def get_oauth_scopes_info_tool_wrapper():
 
 @mcp.tool()
 def get_oauth_scopes_info_tool():
-    """Get information about OAuth scopes and permissions."""
+    """
+    Return OAuth scope names and which tools each scope unlocks.
+
+    Use this when configuring authenticated clients. Prefer ``test_oauth_discovery_endpoints``
+    to validate discovery URLs. Read-only; does not call Schema Registry.
+    """
     return get_oauth_scopes_info_tool_wrapper()
 
 
 @mcp.tool()
 def test_oauth_discovery_endpoints(server_url: str = "http://localhost:8000"):
     """
-    Test OAuth discovery endpoints to ensure proper MCP client compatibility.
+    Validate OAuth discovery URLs (authorization server, protected resource, JWKS) for MCP
+    client compatibility.
 
-    Validates:
-    - /.well-known/oauth-authorization-server
-    - /.well-known/oauth-protected-resource
-    - /.well-known/jwks.json
+    Use this when enabling auth. Use ``get_oauth_scopes_info`` for scope documentation.
+    Read-only against the MCP server's discovery endpoints.
 
     Args:
-        server_url: Base URL of the MCP server (default: http://localhost:8000)
-
-    Returns:
-        Dictionary with test results for each discovery endpoint
+        server_url: Base URL of the MCP server, for example ``https://mcp.example.com``.
     """
     import json
 

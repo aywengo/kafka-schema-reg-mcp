@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def _run(code: str, env: dict[str, str]) -> subprocess.CompletedProcess:
     full_env = {**os.environ, **env}
-    for key in ("MCP_EDITION", "MCP_EDITION_DEFAULT", "SLIM_MODE"):
+    for key in ("MCP_EDITION", "MCP_EDITION_DEFAULT", "SLIM_MODE", "MCP_TOOL_PROFILE"):
         if key not in env:
             full_env.pop(key, None)
     return subprocess.run(
@@ -140,3 +140,77 @@ def test_planner_tools_are_read_only():
         spec = TOOL_CATALOG[name]
         assert spec.mutates is False
         assert spec.annotations.read_only_hint is True
+
+
+def test_glama_profile_exposes_allowlist_even_on_viewer():
+    from tool_catalog import GLAMA_TOOL_ALLOWLIST
+
+    expected = sorted(GLAMA_TOOL_ALLOWLIST)
+    assert len(expected) == 15
+    assert _tools({"MCP_EDITION": "viewer", "MCP_TOOL_PROFILE": "glama"}) == expected
+    assert "delete_subject" in expected
+    assert "delete_subject" not in _tools({"MCP_EDITION": "viewer", "MCP_TOOL_PROFILE": "full"})
+
+
+def test_unknown_tool_profile_fails_fast():
+    result = _run("import kafka_schema_registry_unified_mcp", {"MCP_TOOL_PROFILE": "tiny"})
+    assert result.returncode != 0
+    assert "not a valid profile" in result.stderr
+
+
+TOOLS_DETAIL_CODE = """
+import asyncio, json
+from fastmcp import Client
+import kafka_schema_registry_unified_mcp as m
+async def main():
+    async with Client(m.mcp) as c:
+        tools = await c.list_tools()
+        payload = []
+        for t in tools:
+            props = (t.inputSchema or {}).get("properties") or {}
+            out_props = ((t.outputSchema or {}).get("properties") or {}) if t.outputSchema else {}
+            payload.append(
+                {
+                    "name": t.name,
+                    "description": t.description or "",
+                    "input_props": {
+                        name: (schema or {}).get("description") for name, schema in props.items()
+                    },
+                    "output_props": {
+                        name: (schema or {}).get("description") for name, schema in out_props.items()
+                    },
+                    "has_output_schema": bool(t.outputSchema),
+                }
+            )
+        print(json.dumps(payload))
+asyncio.run(main())
+"""
+
+
+def test_glama_profile_tool_definitions_are_tdqs_ready():
+    result = _run(
+        TOOLS_DETAIL_CODE,
+        {"MCP_EDITION": "viewer", "MCP_TOOL_PROFILE": "glama"},
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    tools = json.loads(result.stdout.strip().splitlines()[-1])
+    assert len(tools) == 15
+    for tool in tools:
+        desc = tool["description"]
+        assert "backward compatibility" not in desc.lower(), tool["name"]
+        assert len(desc) >= 80, tool["name"]
+        for prop, prop_desc in tool["input_props"].items():
+            assert prop_desc, f"{tool['name']}.{prop} missing input description"
+        assert tool["has_output_schema"], tool["name"]
+        assert tool["output_props"], tool["name"]
+        for prop, prop_desc in tool["output_props"].items():
+            assert prop_desc, f"{tool['name']}.{prop} missing output description"
+
+
+def test_full_catalog_descriptions_drop_backward_compat_note():
+    result = _run(TOOLS_DETAIL_CODE, {"MCP_EDITION": "editor", "MCP_TOOL_PROFILE": "full"})
+    assert result.returncode == 0, result.stderr[-2000:]
+    tools = json.loads(result.stdout.strip().splitlines()[-1])
+    assert len(tools) == 43
+    for tool in tools:
+        assert "backward compatibility" not in (tool["description"] or "").lower(), tool["name"]

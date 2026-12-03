@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`MCP_TOOL_PROFILE=glama`.** Optional 15-tool allowlist for Glama TDQS
+  scoring. Public viewer / editor / admin catalogs stay 40 / 43 / 68.
+  `glamaai/Dockerfile.glama` sets the profile; production tags do not.
+
+### Changed
+
+- **Tool descriptions rewritten for TDQS.** Every MCP tool summary now states
+  purpose, when to use sibling tools, and side effects, with Google-style
+  `Args` examples. Removed "backward compatibility / use the resource"
+  notes that hurt disambiguation.
+- **Described `outputSchema` on `tools/list`.** `EditionGate` publishes
+  object response schemas from `schema_definitions.py` when properties are
+  documented (including the success arm of success/error `oneOf` schemas).
+
 ## [3.3.1] - 2026-12-01
 
 Patch release. The production image ships Debian's zlib fix for

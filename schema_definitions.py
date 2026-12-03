@@ -476,6 +476,34 @@ LIST_CONTEXTS_SCHEMA = {
     "additionalProperties": True,
 }
 
+# Registry comparison response
+COMPARE_REGISTRIES_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "source_registry": {
+            "type": "string",
+            "description": "Source registry name compared",
+        },
+        "target_registry": {
+            "type": "string",
+            "description": "Target registry name compared",
+        },
+        "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the comparison was produced",
+        },
+        "differences": {
+            "type": "object",
+            "description": "Subject, context, and optional config differences between registries",
+            "additionalProperties": True,
+        },
+        **METADATA_FIELDS,
+    },
+    "required": ["source_registry", "target_registry", "differences"],
+    "additionalProperties": True,
+}
+
 # Context operation response (create/delete)
 CONTEXT_OPERATION_SCHEMA = {
     "type": "object",
@@ -663,10 +691,19 @@ REGISTRY_INSIGHTS_SCHEMA = {
     "properties": {
         "registry": {"type": "string", "description": "Registry name"},
         "scope": {"type": "string", "description": "'all' or the single context analysed"},
-        "contexts_analyzed": {"type": "array", "items": {"type": "string"}},
-        "total_subjects": {"type": "integer", "minimum": 0},
+        "contexts_analyzed": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Context names included in this report",
+        },
+        "total_subjects": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total subjects analysed in scope",
+        },
         "version_distribution": {
             "type": "object",
+            "description": "Version-count buckets and top subjects by sprawl",
             "properties": {
                 "buckets": {
                     "type": "object",
@@ -677,9 +714,14 @@ REGISTRY_INSIGHTS_SCHEMA = {
             },
             "required": ["buckets", "top_subjects"],
         },
-        "schema_types": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+        "schema_types": {
+            "type": "object",
+            "additionalProperties": {"type": "integer", "minimum": 0},
+            "description": "Counts of subjects by schema type such as AVRO or JSON",
+        },
         "compatibility": {
             "type": "object",
+            "description": "Global, context, and subject compatibility summary",
             "properties": {
                 "global_level": {"type": ["string", "null"]},
                 "context_levels": {"type": "object"},
@@ -690,6 +732,7 @@ REGISTRY_INSIGHTS_SCHEMA = {
         },
         "references": {
             "type": "object",
+            "description": "Most-referenced, dangling, and unverified schema references",
             "properties": {
                 "most_referenced": {"type": "array", "items": _INSIGHT_SUBJECT_REF},
                 "dangling": {"type": "array", "items": _INSIGHT_SUBJECT_REF},
@@ -699,6 +742,7 @@ REGISTRY_INSIGHTS_SCHEMA = {
         },
         "findings": {
             "type": "array",
+            "description": "Actionable findings such as VERSION_SPRAWL or COMPATIBILITY_NONE",
             "items": {
                 "type": "object",
                 "properties": {
@@ -714,9 +758,21 @@ REGISTRY_INSIGHTS_SCHEMA = {
                 "required": ["code", "severity", "context", "subject", "message"],
             },
         },
-        "errors": {"type": "array", "items": {"type": "object"}},
-        "limitations": {"type": "array", "items": {"type": "string"}},
-        "generated_at": {"type": "string", "format": "date-time"},
+        "errors": {
+            "type": "array",
+            "items": {"type": "object"},
+            "description": "Non-fatal collection errors encountered while building the report",
+        },
+        "limitations": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Known limitations of this point-in-time snapshot",
+        },
+        "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp when the report was generated",
+        },
         **METADATA_FIELDS,
     },
     "required": [
@@ -1000,6 +1056,7 @@ TOOL_OUTPUT_SCHEMAS = {
     "get_subjects_by_schema_id": GET_SUBJECTS_BY_SCHEMA_ID_SCHEMA,
     "check_compatibility": CHECK_COMPATIBILITY_SCHEMA,
     "list_subjects": LIST_SUBJECTS_SCHEMA,
+    "compare_registries": COMPARE_REGISTRIES_SCHEMA,
     # Registry Management
     "list_registries": LIST_REGISTRIES_SCHEMA,
     "get_registry_info": REGISTRY_INFO_SCHEMA,
@@ -1056,13 +1113,23 @@ TOOL_OUTPUT_SCHEMAS = {
             {
                 "type": "object",
                 "properties": {
-                    "subject": {"type": "string"},
+                    "subject": {
+                        "type": "string",
+                        "description": "Subject whose versions were deleted",
+                    },
                     "deleted_versions": {
                         "type": "array",
                         "items": {"type": "integer"},
+                        "description": "Version numbers removed by the delete",
                     },
-                    "permanent": {"type": "boolean"},
-                    "context": {"type": ["string", "null"]},
+                    "permanent": {
+                        "type": "boolean",
+                        "description": "True when the subject was permanently deleted",
+                    },
+                    "context": {
+                        "type": ["string", "null"],
+                        "description": "Schema context that held the subject, if any",
+                    },
                     **METADATA_FIELDS,
                 },
                 "required": ["subject", "deleted_versions"],

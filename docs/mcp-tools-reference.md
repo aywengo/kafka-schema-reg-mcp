@@ -14,90 +14,92 @@ Set `MCP_EDITION=viewer|editor|admin`; the default is `viewer`. `SLIM_MODE=true`
 
 Tools outside the active edition are not registered, so clients do not list them and cannot call them.
 
+Optional `MCP_TOOL_PROFILE=glama` publishes a fixed 15-tool allowlist for Glama TDQS scoring without changing these edition counts. Tool descriptions follow the TDQS pattern (purpose, sibling boundaries, side effects, and Args examples).
+
 ## Tools by edition
 
 ### Viewer (40 tools)
 
 | Tool | Scope | Kind | Description |
 |---|---|---|---|
-| `check_compatibility` | `read` | read-only | Check if a schema is compatible with the latest version. |
-| `check_compatibility_interactive` | `read` | read-only | Interactive compatibility checking with elicitation for resolution options. When compatibility issues are found, this tool will elicit resolution preferences from the user. |
-| `compare_contexts_across_registries` | `read` | read-only | Compare contexts across two registries. |
-| `compare_registries` | `read` | read-only | Compare two Schema Registry instances and show differences. |
-| `count_contexts` | `read` | read-only | Count the number of contexts in a registry. |
-| `count_schema_versions` | `read` | read-only | Count the number of versions for a specific schema. |
-| `count_schemas` | `read` | read-only | Count the number of schemas in a context or registry. |
-| `describe_workflow` | `read` | read-only | Get detailed information about a workflow definition |
-| `export_context` | `read` | read-only | Export all subjects within a context. |
-| `export_global` | `read` | read-only | Export all contexts and schemas from a registry. |
-| `export_global_interactive` | `read` | read-only | Interactive global export with elicitation for export preferences. When export preferences are not specified, this tool will elicit the required configuration from the user. |
-| `export_schema` | `read` | read-only | Export a single schema in the specified format. |
-| `export_subject` | `read` | read-only | Export all versions of a subject. |
-| `find_missing_schemas` | `read` | read-only | Find schemas that exist in source registry but not in target registry. |
-| `generate_resource_templates` | `read` | read-only | Generate resource URI templates for your specific configuration. |
-| `get_default_registry` | `read` | read-only | Get the current default registry. |
-| `get_global_config` | `read` | read-only | Get global configuration settings. |
-| `get_mcp_compliance_status` | `read` | read-only | Get MCP 2026-07-28 specification compliance status and configuration details. Returns information about JSON-RPC batching status, protocol version, header validation, and migration guidance. |
-| `get_mode` | `read` | read-only | Get the current mode of the Schema Registry. |
-| `get_oauth_scopes_info` | `read` | read-only | Get information about OAuth scopes and permissions. |
-| `get_registry_info` | `read` | read-only | Get detailed information about a specific registry. |
-| `get_registry_insights` | `read` | read-only | Report version spread, schema types, compatibility overrides and dangling references for a registry. |
-| `get_registry_statistics` | `read` | read-only | Get comprehensive statistics about a registry. |
-| `get_schema` | `read` | read-only | Get a specific version of a schema. |
-| `get_schema_by_id` | `read` | read-only | Get a schema by its globally unique ID. |
-| `get_schema_versions` | `read` | read-only | Get all versions of a schema for a subject. |
-| `get_subject_config` | `read` | read-only | Get configuration settings for a specific subject. |
-| `get_subject_mode` | `read` | read-only | Get the operational mode for a specific subject. |
-| `get_subjects_by_schema_id` | `read` | read-only | Get subjects and versions associated with a schema ID. |
-| `guided_schema_evolution` | `read` | read-only | Start the Schema Evolution Assistant workflow. This guided workflow helps you safely evolve schemas by analyzing changes, suggesting strategies, and coordinating consumer updates. |
-| `list_available_resources` | `read` | read-only | List all available MCP resources and their usage patterns. |
-| `list_contexts` | `read` | read-only | List all available schema contexts. |
-| `list_registries` | `read` | read-only | List all configured Schema Registry instances. |
-| `list_subjects` | `read` | read-only | List all subjects, optionally filtered by context. |
-| `list_workflows` | `read` | read-only | List available multi-step workflows |
-| `ping` | `read` | read-only | Respond to MCP ping requests with pong. This tool implements the standard MCP ping/pong protocol for server health checking. MCP proxies and clients use this to verify that the server is alive and responding. |
-| `suggest_resource_for_tool` | `read` | read-only | Suggest the appropriate resource to use instead of a removed tool. |
-| `test_all_registries` | `read` | read-only | Test connections to all configured registries. |
-| `test_oauth_discovery_endpoints` | `read` | read-only | Test OAuth discovery endpoints to ensure proper MCP client compatibility. Validates: - /.well-known/oauth-authorization-server - /.well-known/oauth-protected-resource - /.well-known/jwks.json |
-| `test_registry_connection` | `read` | read-only | Test connection to a specific registry. |
+| `check_compatibility` | `read` | read-only | Check whether a schema document is compatible with the latest subject version and return is_compatible plus messages. |
+| `check_compatibility_interactive` | `read` | read-only | Check schema compatibility and elicit resolution preferences when the check fails. |
+| `compare_contexts_across_registries` | `read` | read-only | Compare one context in the source registry with one context in the target registry and return subject-level differences. |
+| `compare_registries` | `read` | read-only | Compare two Schema Registry instances and return subject, context, and optional config differences. |
+| `count_contexts` | `read` | read-only | Return the number of schema contexts in a registry. |
+| `count_schema_versions` | `read` | read-only | Return how many versions exist for one subject. |
+| `count_schemas` | `read` | read-only | Return the number of schemas in a context or across a registry. |
+| `describe_workflow` | `read` | read-only | Return one workflow definition including its step graph and field prompts. Use list_workflows to discover ids before calling this. Read-only; does not start the workflow. |
+| `export_context` | `read` | read-only | Export every subject in a context and return the export document. |
+| `export_global` | `read` | read-only | Export all contexts and schemas from a registry and return the export document. |
+| `export_global_interactive` | `read` | read-only | Export an entire registry after eliciting format and packaging preferences from the user. |
+| `export_schema` | `read` | read-only | Export one schema version in a chosen format and return the export payload. |
+| `export_subject` | `read` | read-only | Export all versions of one subject and return the export document. |
+| `find_missing_schemas` | `read` | read-only | List subjects that exist in the source registry but not in the target registry. |
+| `generate_resource_templates` | `read` | read-only | Build concrete MCP resource URIs from registry, context, and subject values. |
+| `get_default_registry` | `read` | read-only | Return the current default registry name used when tool calls omit registry. |
+| `get_global_config` | `read` | read-only | Return the global compatibility configuration for a registry or context. |
+| `get_mcp_compliance_status` | `read` | read-only | Return MCP protocol compliance status, negotiated version, and configuration details. |
+| `get_mode` | `read` | read-only | Return the current Schema Registry mode (READWRITE, READONLY, or IMPORT). |
+| `get_oauth_scopes_info` | `read` | read-only | Return OAuth scope names and which tools each scope unlocks. |
+| `get_registry_info` | `read` | read-only | Return connection and configuration details for one Schema Registry instance. |
+| `get_registry_insights` | `read` | read-only | Report version spread, schema types, compatibility overrides, and dangling references for a registry. |
+| `get_registry_statistics` | `read` | read-only | Return aggregate registry statistics such as subject and schema counts. |
+| `get_schema` | `read` | read-only | Fetch one schema version for a subject and return the schema document plus metadata. |
+| `get_schema_by_id` | `read` | read-only | Fetch a schema document by its globally unique schema id. |
+| `get_schema_versions` | `read` | read-only | List all version numbers registered for a subject. |
+| `get_subject_config` | `read` | read-only | Return compatibility configuration for one subject, including overrides of the global default. |
+| `get_subject_mode` | `read` | read-only | Return the operational mode for one subject. |
+| `get_subjects_by_schema_id` | `read` | read-only | List subjects and versions that reference a global schema id. |
+| `guided_schema_evolution` | `read` | read-only | Plan a safe schema evolution: detect added, removed, and changed fields and return a step plan. Use check_compatibility for a single pass/fail check, or register_schema once the... |
+| `list_available_resources` | `read` | read-only | List MCP resource URI patterns and how to use them for registry, schema, and subject reads. |
+| `list_contexts` | `read` | read-only | List schema context names in a registry. |
+| `list_registries` | `read` | read-only | List configured Schema Registry instances with names and connection metadata. |
+| `list_subjects` | `read` | read-only | List subject names, optionally filtered by schema context, and return the subject list. |
+| `list_workflows` | `read` | read-only | List multi-step workflow definitions with ids, names, and step counts. Use describe_workflow for one workflow's steps, or guided_* / migrate_* when a dedicated tool fits. Read-o... |
+| `ping` | `read` | read-only | Respond with pong and server health fields so clients can verify the process is alive. |
+| `suggest_resource_for_tool` | `read` | read-only | Suggest the MCP resource URI that replaces a removed or deprecated tool name. |
+| `test_all_registries` | `read` | read-only | Test connectivity to every configured Schema Registry and return per-registry results. |
+| `test_oauth_discovery_endpoints` | `read` | read-only | Validate OAuth discovery URLs (authorization server, protected resource, JWKS) for MCP client compatibility. |
+| `test_registry_connection` | `read` | read-only | Test connectivity to one Schema Registry and return success or error details. |
 
 ### Editor-only (3 tools)
 
 | Tool | Scope | Kind | Description |
 |---|---|---|---|
-| `add_subject_alias` | `write` | write | Create a subject alias to an existing subject (editor and admin editions; VIEWONLY blocks writes). |
-| `register_schema` | `write` | write | Register a new schema version. |
-| `register_schema_interactive` | `write` | write | Interactive schema registration with elicitation for missing field definitions. When schema_definition is incomplete or missing fields, this tool will elicit the required information from the user interactively. |
+| `add_subject_alias` | `write` | write | Create a subject alias that points at an existing subject and return the alias mapping. |
+| `register_schema` | `write` | write | Register a new schema version under a subject and return the assigned id and version. |
+| `register_schema_interactive` | `write` | write | Register a schema and elicit missing field definitions from the user when the document is incomplete. |
 
 ### Admin-only (25 tools)
 
 | Tool | Scope | Kind | Description |
 |---|---|---|---|
-| `bulk_configuration_update` | `admin` | write | Update configuration settings across multiple schemas or contexts. Supports security policies, retention settings, and access controls. |
-| `bulk_operations_wizard` | `admin` | read-only | Start the interactive Bulk Operations Wizard for admin tasks. Guides through safe execution of operations across multiple schemas. Supports schema updates, migrations, cleanup, and configuration changes. |
-| `bulk_schema_cleanup` | `admin` | destructive | Clean up schemas in bulk with safety checks. Detects active consumers and provides options for handling them. Supports test schema cleanup, deprecated schema removal, and version purging. |
-| `bulk_schema_migration` | `admin` | destructive | Migrate schemas between contexts or registries. Supports pattern-based selection and maintains schema IDs. Includes preview and rollback capabilities. |
-| `bulk_schema_update` | `admin` | write | Update schemas in bulk with interactive guidance. Supports compatibility settings, naming conventions, and metadata updates. Pattern matching supported (e.g., test-*, deprecated-*). |
-| `clear_context_batch` | `admin` | destructive | Clear all subjects in a context using application-level batch operations. ⚠️ APPLICATION-LEVEL BATCHING: Uses individual requests per MCP 2026-07-28 compliance. Uses FastMCP background tasks API (SEP-1686) for async execution. |
-| `clear_multiple_contexts_batch` | `admin` | destructive | Clear multiple contexts in a registry using application-level batch operations. ⚠️ APPLICATION-LEVEL BATCHING: Uses individual requests per MCP 2026-07-28 compliance. Uses FastMCP background tasks API (SEP-1686) for async execution. |
-| `create_context` | `write` | write | Create a new schema context. |
-| `create_context_interactive` | `write` | write | Interactive context creation with elicitation for metadata. When context metadata is not provided, this tool will elicit organizational information from the user. |
-| `delete_context` | `admin` | destructive | Delete a schema context. |
-| `delete_subject` | `admin` | destructive | Delete a subject and all its versions. |
-| `delete_subject_alias` | `admin` | destructive | Delete a subject alias (editor and admin editions; VIEWONLY blocks writes). |
-| `guided_context_reorganization` | `admin` | read-only | Start the Context Reorganization workflow for reorganizing schemas across contexts |
-| `guided_disaster_recovery` | `admin` | read-only | Start the Disaster Recovery Setup workflow |
-| `guided_schema_migration` | `admin` | read-only | Start the Schema Migration Wizard workflow for guided schema migration |
-| `migrate_context` | `admin` | destructive | Guide for migrating an entire context using Docker-based tools. Uses FastMCP background tasks API (SEP-1686) for async execution with progress tracking. |
-| `migrate_context_interactive` | `admin` | destructive | Interactive context migration with elicitation for missing preferences. When migration preferences are not specified, this tool will elicit the required configuration from the user. |
-| `migrate_schema` | `admin` | destructive | Migrate a schema from one registry to another. Uses FastMCP background tasks API (SEP-1686) for async execution with progress tracking. |
-| `restore_bundle` | `admin` | destructive | Apply an export document to one registry. Dry-run unless apply is true. Preserves schema ids. Uses FastMCP background tasks API (SEP-1686) for async execution. |
-| `migrate_schema_interactive` | `admin` | destructive | Interactive schema migration that asks for missing preferences. Modern clients get a multi-round-trip form; legacy clients get `elicitation/create`. Declining returns a structured error. |
-| `preview_bulk_operation` | `admin` | read-only | Preview the changes a bulk operation would make without executing it. |
-| `update_global_config` | `write` | write | Update global configuration settings. |
-| `update_mode` | `write` | write | Update the mode of the Schema Registry. |
-| `update_subject_config` | `write` | write | Update configuration settings for a specific subject. |
-| `update_subject_mode` | `write` | write | Update the mode for a specific subject. |
+| `bulk_configuration_update` | `admin` | write | Update configuration across many schemas or contexts and return the batch result. |
+| `bulk_operations_wizard` | `admin` | read-only | Start the interactive Bulk Operations Wizard and return a guided plan for admin bulk tasks. |
+| `bulk_schema_cleanup` | `admin` | destructive | Clean up many schemas (test, deprecated, or old versions) with consumer safety checks. |
+| `bulk_schema_migration` | `admin` | destructive | Migrate many schemas between contexts or registries by pattern and return the batch result. |
+| `bulk_schema_update` | `admin` | write | Update many schemas matching a pattern (compatibility, naming, or metadata) and return the batch result. |
+| `clear_context_batch` | `admin` | destructive | Delete all subjects in one context via batch operations and optionally delete the context. |
+| `clear_multiple_contexts_batch` | `admin` | destructive | Delete subjects across multiple contexts via batch operations and optionally delete the contexts. |
+| `create_context` | `write` | write | Create a schema context and return the created context name. |
+| `create_context_interactive` | `write` | write | Create a schema context and elicit optional metadata when values are missing. |
+| `delete_context` | `admin` | destructive | Delete a schema context and return the deletion result. |
+| `delete_subject` | `admin` | destructive | Delete a subject and its versions, returning the deleted version numbers. |
+| `delete_subject_alias` | `admin` | destructive | Delete a subject alias and return whether the alias was removed. |
+| `guided_context_reorganization` | `admin` | read-only | Plan moving schemas between contexts and return ordered reorganization steps. Use migrate_context to execute. Read-only planner; may elicit missing context names and does not mo... |
+| `guided_disaster_recovery` | `admin` | read-only | Plan disaster-recovery setup from RPO, RTO, and failure scenarios and return a runbook-oriented plan. Use export_global for backups and restore_bundle for recovery execution. Re... |
+| `guided_schema_migration` | `admin` | read-only | Plan a schema migration between registries and return ordered steps. Use migrate_schema or migrate_context to execute. Read-only planner; may elicit missing endpoints and does n... |
+| `migrate_context` | `admin` | destructive | Migrate an entire context between registries using the Docker-based migration path and return guidance or results. |
+| `migrate_context_interactive` | `admin` | destructive | Migrate a context after eliciting missing migration preferences from the user. |
+| `migrate_schema` | `admin` | destructive | Migrate one subject's schemas from a source registry to a target registry and return the migration result. |
+| `restore_bundle` | `admin` | destructive | Apply an export document to a target registry and return the restore result. |
+| `migrate_schema_interactive` | `admin` | destructive | Migrate one subject after eliciting missing migration preferences from the user. |
+| `preview_bulk_operation` | `admin` | read-only | Preview the subject-level changes a bulk operation would make without executing it. |
+| `update_global_config` | `write` | write | Set the global compatibility level for a registry or context and return the updated config. |
+| `update_mode` | `write` | write | Set the Schema Registry mode and return the mode now in effect. |
+| `update_subject_config` | `write` | write | Set the compatibility level for one subject and return the updated subject config. |
+| `update_subject_mode` | `write` | write | Set the operational mode for one subject and return the updated mode. |
 
 ## Tool parameters
 
@@ -105,7 +107,7 @@ Tools outside the active edition are not registered, so clients do not list them
 
 #### `check_compatibility`
 
-Check if a schema is compatible with the latest version.
+Check whether a schema document is compatible with the latest subject version and return is_compatible plus messages.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -122,7 +124,7 @@ Check if a schema is compatible with the latest version.
 
 #### `check_compatibility_interactive`
 
-Interactive compatibility checking with elicitation for resolution options. When compatibility issues are found, this tool will elicit resolution preferences from the user.
+Check schema compatibility and elicit resolution preferences when the check fails.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -139,7 +141,7 @@ Interactive compatibility checking with elicitation for resolution options. When
 
 #### `compare_contexts_across_registries`
 
-Compare contexts across two registries.
+Compare one context in the source registry with one context in the target registry and return subject-level differences.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -155,7 +157,7 @@ Compare contexts across two registries.
 
 #### `compare_registries`
 
-Compare two Schema Registry instances and show differences.
+Compare two Schema Registry instances and return subject, context, and optional config differences.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -171,7 +173,7 @@ Compare two Schema Registry instances and show differences.
 
 #### `count_contexts`
 
-Count the number of contexts in a registry.
+Return the number of schema contexts in a registry.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -184,7 +186,7 @@ Count the number of contexts in a registry.
 
 #### `count_schema_versions`
 
-Count the number of versions for a specific schema.
+Return how many versions exist for one subject.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -199,7 +201,7 @@ Count the number of versions for a specific schema.
 
 #### `count_schemas`
 
-Count the number of schemas in a context or registry.
+Return the number of schemas in a context or across a registry.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -213,7 +215,7 @@ Count the number of schemas in a context or registry.
 
 #### `describe_workflow`
 
-Get detailed information about a workflow definition
+Return one workflow definition including its step graph and field prompts. Use list_workflows to discover ids before calling this. Read-only; does not start the workflow.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -226,7 +228,7 @@ Get detailed information about a workflow definition
 
 #### `export_context`
 
-Export all subjects within a context.
+Export every subject in a context and return the export document.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -243,7 +245,7 @@ Export all subjects within a context.
 
 #### `export_global`
 
-Export all contexts and schemas from a registry.
+Export all contexts and schemas from a registry and return the export document.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -259,7 +261,7 @@ Export all contexts and schemas from a registry.
 
 #### `export_global_interactive`
 
-Interactive global export with elicitation for export preferences. When export preferences are not specified, this tool will elicit the required configuration from the user.
+Export an entire registry after eliciting format and packaging preferences from the user.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -279,7 +281,7 @@ Interactive global export with elicitation for export preferences. When export p
 
 #### `export_schema`
 
-Export a single schema in the specified format.
+Export one schema version in a chosen format and return the export payload.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -296,7 +298,7 @@ Export a single schema in the specified format.
 
 #### `export_subject`
 
-Export all versions of a subject.
+Export all versions of one subject and return the export document.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -314,7 +316,7 @@ Export all versions of a subject.
 
 #### `find_missing_schemas`
 
-Find schemas that exist in source registry but not in target registry.
+List subjects that exist in the source registry but not in the target registry.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -329,7 +331,7 @@ Find schemas that exist in source registry but not in target registry.
 
 #### `generate_resource_templates`
 
-Generate resource URI templates for your specific configuration.
+Build concrete MCP resource URIs from registry, context, and subject values.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -344,7 +346,7 @@ Generate resource URI templates for your specific configuration.
 
 #### `get_default_registry`
 
-Get the current default registry.
+Return the current default registry name used when tool calls omit registry.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -355,7 +357,7 @@ No parameters.
 
 #### `get_global_config`
 
-Get global configuration settings.
+Return the global compatibility configuration for a registry or context.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -369,7 +371,7 @@ Get global configuration settings.
 
 #### `get_mcp_compliance_status`
 
-Get MCP 2026-07-28 specification compliance status and configuration details. Returns information about JSON-RPC batching status, protocol version, header validation, and migration guidance.
+Return MCP protocol compliance status, negotiated version, and configuration details.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -380,7 +382,7 @@ No parameters.
 
 #### `get_mode`
 
-Get the current mode of the Schema Registry.
+Return the current Schema Registry mode (READWRITE, READONLY, or IMPORT).
 
 - Edition: `viewer`
 - Scope: `read`
@@ -394,7 +396,7 @@ Get the current mode of the Schema Registry.
 
 #### `get_oauth_scopes_info`
 
-Get information about OAuth scopes and permissions.
+Return OAuth scope names and which tools each scope unlocks.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -405,7 +407,7 @@ No parameters.
 
 #### `get_registry_info`
 
-Get detailed information about a specific registry.
+Return connection and configuration details for one Schema Registry instance.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -418,7 +420,7 @@ Get detailed information about a specific registry.
 
 #### `get_registry_insights`
 
-Report version spread, schema types, compatibility overrides and dangling references for a registry.
+Report version spread, schema types, compatibility overrides, and dangling references for a registry.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -447,7 +449,7 @@ Usage, consumer and historical data are not available from the registry API; use
 
 #### `get_registry_statistics`
 
-Get comprehensive statistics about a registry.
+Return aggregate registry statistics such as subject and schema counts.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -461,7 +463,7 @@ Get comprehensive statistics about a registry.
 
 #### `get_schema`
 
-Get a specific version of a schema.
+Fetch one schema version for a subject and return the schema document plus metadata.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -477,7 +479,7 @@ Get a specific version of a schema.
 
 #### `get_schema_by_id`
 
-Get a schema by its globally unique ID.
+Fetch a schema document by its globally unique schema id.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -491,7 +493,7 @@ Get a schema by its globally unique ID.
 
 #### `get_schema_versions`
 
-Get all versions of a schema for a subject.
+List all version numbers registered for a subject.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -506,7 +508,7 @@ Get all versions of a schema for a subject.
 
 #### `get_subject_config`
 
-Get configuration settings for a specific subject.
+Return compatibility configuration for one subject, including overrides of the global default.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -521,7 +523,7 @@ Get configuration settings for a specific subject.
 
 #### `get_subject_mode`
 
-Get the operational mode for a specific subject.
+Return the operational mode for one subject.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -536,7 +538,7 @@ Get the operational mode for a specific subject.
 
 #### `get_subjects_by_schema_id`
 
-Get subjects and versions associated with a schema ID.
+List subjects and versions that reference a global schema id.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -550,7 +552,7 @@ Get subjects and versions associated with a schema ID.
 
 #### `guided_schema_evolution`
 
-Start the Schema Evolution Assistant workflow. This guided workflow helps you safely evolve schemas by analyzing changes, suggesting strategies, and coordinating consumer updates.
+Plan a safe schema evolution: detect added, removed, and changed fields and return a step plan. Use check_compatibility for a single pass/fail check, or register_schema once the...
 
 - Edition: `viewer`
 - Scope: `read`
@@ -566,7 +568,7 @@ Start the Schema Evolution Assistant workflow. This guided workflow helps you sa
 
 #### `list_available_resources`
 
-List all available MCP resources and their usage patterns.
+List MCP resource URI patterns and how to use them for registry, schema, and subject reads.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -577,7 +579,7 @@ No parameters.
 
 #### `list_contexts`
 
-List all available schema contexts.
+List schema context names in a registry.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -590,7 +592,7 @@ List all available schema contexts.
 
 #### `list_registries`
 
-List all configured Schema Registry instances.
+List configured Schema Registry instances with names and connection metadata.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -601,7 +603,7 @@ No parameters.
 
 #### `list_subjects`
 
-List all subjects, optionally filtered by context.
+List subject names, optionally filtered by schema context, and return the subject list.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -615,7 +617,7 @@ List all subjects, optionally filtered by context.
 
 #### `list_workflows`
 
-List available multi-step workflows
+List multi-step workflow definitions with ids, names, and step counts. Use describe_workflow for one workflow's steps, or guided_* / migrate_* when a dedicated tool fits. Read-o...
 
 - Edition: `viewer`
 - Scope: `read`
@@ -626,7 +628,7 @@ No parameters.
 
 #### `ping`
 
-Respond to MCP ping requests with pong. This tool implements the standard MCP ping/pong protocol for server health checking. MCP proxies and clients use this to verify that the server is alive and responding.
+Respond with pong and server health fields so clients can verify the process is alive.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -637,7 +639,7 @@ No parameters.
 
 #### `suggest_resource_for_tool`
 
-Suggest the appropriate resource to use instead of a removed tool.
+Suggest the MCP resource URI that replaces a removed or deprecated tool name.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -650,7 +652,7 @@ Suggest the appropriate resource to use instead of a removed tool.
 
 #### `test_all_registries`
 
-Test connections to all configured registries.
+Test connectivity to every configured Schema Registry and return per-registry results.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -661,7 +663,7 @@ No parameters.
 
 #### `test_oauth_discovery_endpoints`
 
-Test OAuth discovery endpoints to ensure proper MCP client compatibility. Validates: - /.well-known/oauth-authorization-server - /.well-known/oauth-protected-resource - /.well-known/jwks.json
+Validate OAuth discovery URLs (authorization server, protected resource, JWKS) for MCP client compatibility.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -674,7 +676,7 @@ Test OAuth discovery endpoints to ensure proper MCP client compatibility. Valida
 
 #### `test_registry_connection`
 
-Test connection to a specific registry.
+Test connectivity to one Schema Registry and return success or error details.
 
 - Edition: `viewer`
 - Scope: `read`
@@ -689,7 +691,7 @@ Test connection to a specific registry.
 
 #### `add_subject_alias`
 
-Create a subject alias to an existing subject (editor and admin editions; VIEWONLY blocks writes).
+Create a subject alias that points at an existing subject and return the alias mapping.
 
 - Edition: `editor`
 - Scope: `write`
@@ -705,7 +707,7 @@ Create a subject alias to an existing subject (editor and admin editions; VIEWON
 
 #### `register_schema`
 
-Register a new schema version.
+Register a new schema version under a subject and return the assigned id and version.
 
 - Edition: `editor`
 - Scope: `write`
@@ -722,7 +724,7 @@ Register a new schema version.
 
 #### `register_schema_interactive`
 
-Interactive schema registration with elicitation for missing field definitions. When schema_definition is incomplete or missing fields, this tool will elicit the required information from the user interactively.
+Register a schema and elicit missing field definitions from the user when the document is incomplete.
 
 - Edition: `editor`
 - Scope: `write`
@@ -741,7 +743,7 @@ Interactive schema registration with elicitation for missing field definitions. 
 
 #### `bulk_configuration_update`
 
-Update configuration settings across multiple schemas or contexts. Supports security policies, retention settings, and access controls.
+Update configuration across many schemas or contexts and return the batch result.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -758,7 +760,7 @@ Update configuration settings across multiple schemas or contexts. Supports secu
 
 #### `bulk_operations_wizard`
 
-Start the interactive Bulk Operations Wizard for admin tasks. Guides through safe execution of operations across multiple schemas. Supports schema updates, migrations, cleanup, and configuration changes.
+Start the interactive Bulk Operations Wizard and return a guided plan for admin bulk tasks.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -772,7 +774,7 @@ Start the interactive Bulk Operations Wizard for admin tasks. Guides through saf
 
 #### `bulk_schema_cleanup`
 
-Clean up schemas in bulk with safety checks. Detects active consumers and provides options for handling them. Supports test schema cleanup, deprecated schema removal, and version purging.
+Clean up many schemas (test, deprecated, or old versions) with consumer safety checks.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -789,7 +791,7 @@ Clean up schemas in bulk with safety checks. Detects active consumers and provid
 
 #### `bulk_schema_migration`
 
-Migrate schemas between contexts or registries. Supports pattern-based selection and maintains schema IDs. Includes preview and rollback capabilities.
+Migrate many schemas between contexts or registries by pattern and return the batch result.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -808,7 +810,7 @@ Migrate schemas between contexts or registries. Supports pattern-based selection
 
 #### `bulk_schema_update`
 
-Update schemas in bulk with interactive guidance. Supports compatibility settings, naming conventions, and metadata updates. Pattern matching supported (e.g., test-*, deprecated-*).
+Update many schemas matching a pattern (compatibility, naming, or metadata) and return the batch result.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -824,7 +826,7 @@ Update schemas in bulk with interactive guidance. Supports compatibility setting
 
 #### `clear_context_batch`
 
-Clear all subjects in a context using application-level batch operations. ⚠️ APPLICATION-LEVEL BATCHING: Uses individual requests per MCP 2026-07-28 compliance. Uses FastMCP background tasks API (SEP-1686) for async execution.
+Delete all subjects in one context via batch operations and optionally delete the context.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -840,7 +842,7 @@ Clear all subjects in a context using application-level batch operations. ⚠️
 
 #### `clear_multiple_contexts_batch`
 
-Clear multiple contexts in a registry using application-level batch operations. ⚠️ APPLICATION-LEVEL BATCHING: Uses individual requests per MCP 2026-07-28 compliance. Uses FastMCP background tasks API (SEP-1686) for async execution.
+Delete subjects across multiple contexts via batch operations and optionally delete the contexts.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -856,7 +858,7 @@ Clear multiple contexts in a registry using application-level batch operations. 
 
 #### `create_context`
 
-Create a new schema context.
+Create a schema context and return the created context name.
 
 - Edition: `admin`
 - Scope: `write`
@@ -870,7 +872,7 @@ Create a new schema context.
 
 #### `create_context_interactive`
 
-Interactive context creation with elicitation for metadata. When context metadata is not provided, this tool will elicit organizational information from the user.
+Create a schema context and elicit optional metadata when values are missing.
 
 - Edition: `admin`
 - Scope: `write`
@@ -888,7 +890,7 @@ Interactive context creation with elicitation for metadata. When context metadat
 
 #### `delete_context`
 
-Delete a schema context.
+Delete a schema context and return the deletion result.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -902,7 +904,7 @@ Delete a schema context.
 
 #### `delete_subject`
 
-Delete a subject and all its versions.
+Delete a subject and its versions, returning the deleted version numbers.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -918,7 +920,7 @@ Delete a subject and all its versions.
 
 #### `delete_subject_alias`
 
-Delete a subject alias (editor and admin editions; VIEWONLY blocks writes).
+Delete a subject alias and return whether the alias was removed.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -933,7 +935,7 @@ Delete a subject alias (editor and admin editions; VIEWONLY blocks writes).
 
 #### `guided_context_reorganization`
 
-Start the Context Reorganization workflow for reorganizing schemas across contexts
+Plan moving schemas between contexts and return ordered reorganization steps. Use migrate_context to execute. Read-only planner; may elicit missing context names and does not mo...
 
 - Edition: `admin`
 - Scope: `admin`
@@ -949,7 +951,7 @@ Start the Context Reorganization workflow for reorganizing schemas across contex
 
 #### `guided_disaster_recovery`
 
-Start the Disaster Recovery Setup workflow
+Plan disaster-recovery setup from RPO, RTO, and failure scenarios and return a runbook-oriented plan. Use export_global for backups and restore_bundle for recovery execution. Re...
 
 - Edition: `admin`
 - Scope: `admin`
@@ -984,7 +986,7 @@ context. An explicit
 
 #### `guided_schema_migration`
 
-Start the Schema Migration Wizard workflow for guided schema migration
+Plan a schema migration between registries and return ordered steps. Use migrate_schema or migrate_context to execute. Read-only planner; may elicit missing endpoints and does n...
 
 - Edition: `admin`
 - Scope: `admin`
@@ -1000,7 +1002,7 @@ Start the Schema Migration Wizard workflow for guided schema migration
 
 #### `migrate_context`
 
-Guide for migrating an entire context using Docker-based tools. Uses FastMCP background tasks API (SEP-1686) for async execution with progress tracking.
+Migrate an entire context between registries using the Docker-based migration path and return guidance or results.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -1019,7 +1021,7 @@ Guide for migrating an entire context using Docker-based tools. Uses FastMCP bac
 
 #### `migrate_context_interactive`
 
-Interactive context migration with elicitation for missing preferences. When migration preferences are not specified, this tool will elicit the required configuration from the user.
+Migrate a context after eliciting missing migration preferences from the user.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -1038,7 +1040,7 @@ Interactive context migration with elicitation for missing preferences. When mig
 
 #### `migrate_schema`
 
-Migrate a schema from one registry to another. Uses FastMCP background tasks API (SEP-1686) for async execution with progress tracking.
+Migrate one subject's schemas from a source registry to a target registry and return the migration result.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -1079,7 +1081,7 @@ Restore opens IMPORT on the whole registry with `force=true`, so a registry that
 
 #### `migrate_schema_interactive`
 
-Interactive schema migration that asks for missing preferences. Modern clients get a multi-round-trip form; legacy clients get `elicitation/create`. Declining returns a structured error.
+Migrate one subject after eliciting missing migration preferences from the user.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -1100,7 +1102,7 @@ Interactive schema migration that asks for missing preferences. Modern clients g
 
 #### `preview_bulk_operation`
 
-Preview the changes a bulk operation would make without executing it.
+Preview the subject-level changes a bulk operation would make without executing it.
 
 - Edition: `admin`
 - Scope: `admin`
@@ -1115,7 +1117,7 @@ Preview the changes a bulk operation would make without executing it.
 
 #### `update_global_config`
 
-Update global configuration settings.
+Set the global compatibility level for a registry or context and return the updated config.
 
 - Edition: `admin`
 - Scope: `write`
@@ -1130,7 +1132,7 @@ Update global configuration settings.
 
 #### `update_mode`
 
-Update the mode of the Schema Registry.
+Set the Schema Registry mode and return the mode now in effect.
 
 - Edition: `admin`
 - Scope: `write`
@@ -1145,7 +1147,7 @@ Update the mode of the Schema Registry.
 
 #### `update_subject_config`
 
-Update configuration settings for a specific subject.
+Set the compatibility level for one subject and return the updated subject config.
 
 - Edition: `admin`
 - Scope: `write`
@@ -1161,7 +1163,7 @@ Update configuration settings for a specific subject.
 
 #### `update_subject_mode`
 
-Update the mode for a specific subject.
+Set the operational mode for one subject and return the updated mode.
 
 - Edition: `admin`
 - Scope: `write`

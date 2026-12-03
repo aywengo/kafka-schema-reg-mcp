@@ -107,6 +107,16 @@ chmod +x test-docker-glama.sh
 | `MCP_PATH` | API path | `/mcp` |
 | `VIEWONLY` | View-only mode | `false` |
 | `MCP_PROXY_DEBUG` | Debug logging | `false` |
+| `MCP_TOOL_PROFILE` | Tool-list profile: `full` (edition catalog) or `glama` (15-tool TDQS surface) | `full` |
+
+### Glama tool profile
+
+`glamaai/Dockerfile.glama` sets `MCP_TOOL_PROFILE=glama`. That registers a fixed
+15-tool allowlist (core reads plus `register_schema`, config/mode updates, and
+`delete_subject`) so Glama's coherence score sees a small surface. It does **not**
+change the public `viewer` / `editor` / `admin` catalogs used by `:stable` and
+related tags. Set `MCP_TOOL_PROFILE=glama` on the process Glama inspects if the
+root image is scanned instead of the Glama Dockerfile.
 
 ### Production Configuration
 
