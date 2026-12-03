@@ -114,6 +114,7 @@ COPY --chown=mcp:mcp _version.py .
 COPY --chown=mcp:mcp protocol_version.py .
 COPY --chown=mcp:mcp edition.py .
 COPY --chown=mcp:mcp tool_catalog.py .
+COPY --chown=mcp:mcp tool_profile.py .
 COPY --chown=mcp:mcp edition_gate.py .
 COPY --chown=mcp:mcp mrtr.py .
 COPY --chown=mcp:mcp oauth_provider.py .

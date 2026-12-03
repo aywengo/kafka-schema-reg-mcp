@@ -171,10 +171,7 @@ from schema_registry_common import (
     MultiRegistryManager,
 )
 from schema_registry_common import check_viewonly_mode as _check_viewonly_mode
-from schema_registry_common import (
-    public_error_message,
-    redact_url_userinfo,
-)
+from schema_registry_common import public_error_message, redact_url_userinfo
 from schema_validation import (
     create_error_response,
     create_success_response,
