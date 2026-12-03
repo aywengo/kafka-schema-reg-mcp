@@ -530,8 +530,8 @@ EXPORT_SCHEMA_SCHEMA = {
         "version": {"type": "integer", "minimum": 1, "description": "Schema version"},
         "format": {
             "type": "string",
-            "enum": ["json", "avro-idl"],
-            "description": "Export format",
+            "enum": ["json", "avro_idl"],
+            "description": "Export format (``avro_idl``; ``avro-idl`` is accepted as an alias)",
         },
         "content": {"type": "string", "description": "Exported schema content"},
         "metadata": {"type": "object", "description": "Schema metadata"},

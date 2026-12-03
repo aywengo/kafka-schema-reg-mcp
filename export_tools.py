@@ -10,7 +10,7 @@ with JSON Schema validation, type-safe responses, and HATEOAS navigation links.
 """
 
 import json
-from typing import TYPE_CHECKING, Any, Dict, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from _version import __version__
 from protocol_version import current_protocol_version
@@ -50,7 +50,7 @@ def export_schema_tool(
     context: Optional[str] = None,
     format: str = "json",
     registry: Optional[str] = None,
-) -> Union[Dict[str, Any], str]:
+) -> Dict[str, Any]:
     """
     Export a single schema in the specified format.
 
@@ -58,7 +58,7 @@ def export_schema_tool(
         subject: The subject name
         version: The schema version (default: latest)
         context: Optional schema context
-        format: Export format (json, avro_idl)
+        format: Export format (json, avro_idl; avro-idl is accepted as an alias)
         registry: Optional registry name (ignored in single-registry mode)
 
     Returns:
@@ -77,7 +77,17 @@ def export_schema_tool(
                 registry_mode=registry_mode,
             )
 
-        result = common_export_schema(client, subject, version, context, format)
+        normalized_format = "avro_idl" if format in {"avro_idl", "avro-idl"} else format
+        result = common_export_schema(client, subject, version, context, normalized_format)
+
+        if isinstance(result, str):
+            # Defensive: older helpers returned bare IDL text.
+            result = {
+                "subject": subject,
+                "version": int(version) if str(version).isdigit() else 1,
+                "format": "avro_idl",
+                "content": result,
+            }
 
         if isinstance(result, dict):
             # Add structured output metadata
@@ -88,15 +98,17 @@ def export_schema_tool(
             if "subject" not in result:
                 result["subject"] = subject
             if "version" not in result:
-                result["version"] = version if version != "latest" else 1
+                result["version"] = int(version) if str(version).isdigit() else 1
             if "format" not in result:
-                result["format"] = format
+                result["format"] = normalized_format
+            elif result["format"] == "avro-idl":
+                result["format"] = "avro_idl"
 
             # Ensure content field is present - this is required by the schema
             if "content" not in result:
                 # Generate content from schema field
                 if "schema" in result:
-                    if format == "json":
+                    if normalized_format == "json":
                         result["content"] = json.dumps(result["schema"], indent=2)
                     else:
                         result["content"] = str(result["schema"])

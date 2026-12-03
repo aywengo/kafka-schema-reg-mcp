@@ -12,9 +12,16 @@ Set `MCP_EDITION=viewer|editor|admin`; the default is `viewer`. `SLIM_MODE=true`
 | `editor` | 43 | Viewer plus schema registration and evolution |
 | `admin` | 68 | Full surface: configuration, deletion, contexts, migration, bulk operations, workflows |
 
-Tools outside the active edition are not registered, so clients do not list them and cannot call them.
+With the default `MCP_TOOL_PROFILE=full`, tools outside the active edition are not
+registered, so clients do not list them and cannot call them. The edition tables
+below describe that full-profile surface (viewer 40 / editor 43 / admin 68).
 
-Optional `MCP_TOOL_PROFILE=glama` publishes a fixed 15-tool allowlist for Glama TDQS scoring without changing these edition counts. Tool descriptions follow the TDQS pattern (purpose, sibling boundaries, side effects, and Args examples).
+`MCP_TOOL_PROFILE=glama` is a deliberate override: it ignores `min_edition` and
+registers a fixed 15-tool allowlist (including `register_schema`, config/mode
+updates, and `delete_subject`) even when `MCP_EDITION=viewer`. Production
+`:stable` / `:stable-editor` / `:stable-admin` tags keep `full`; only the Glama
+image bakes in `glama`. Tool descriptions follow the TDQS pattern (purpose,
+sibling boundaries, side effects, and Args examples).
 
 ## Tools by edition
 

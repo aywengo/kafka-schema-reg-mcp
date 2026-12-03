@@ -7,45 +7,53 @@ from typing import Any
 from fastmcp.server.auth import require_scopes
 
 from edition import Edition
-from schema_definitions import get_tool_schema
+from schema_definitions import ERROR_RESPONSE_SCHEMA, get_tool_schema
 from tool_catalog import GLAMA_TOOL_ALLOWLIST, PROMPT_CATALOG, catalog_name, spec_for
 from tool_profile import ToolProfile
 
 
 def publishable_output_schema(tool_name: str) -> dict[str, Any] | None:
-    """Return an MCP-ready object output schema, or None when it would not help.
+    """Return an MCP-ready output schema that accepts success and error objects.
 
-    Skips bare ``additionalProperties`` objects and ``oneOf`` roots that lack a
-    described success object. Prefer the success arm of a success/error
-    ``oneOf`` when that arm has described properties.
+    Bare ``additionalProperties`` objects are skipped. Success/error ``oneOf``
+    schemas keep every described object arm. Plain success objects are wrapped
+    with ``ERROR_RESPONSE_SCHEMA`` so VIEWONLY and registry failures remain
+    valid for schema-validating clients.
     """
     schema = get_tool_schema(tool_name)
     if not isinstance(schema, dict):
         return None
 
-    candidate = schema
     if "oneOf" in schema:
-        success = None
-        for arm in schema["oneOf"]:
-            if not isinstance(arm, dict) or arm.get("type") != "object":
-                continue
-            props = arm.get("properties")
-            if isinstance(props, dict) and props and _properties_described(props):
-                success = arm
-                break
-        if success is None:
+        arms = [arm for arm in schema["oneOf"] if _is_publishable_object(arm)]
+        if not arms:
             return None
-        candidate = success
+        if not any(_looks_like_error_schema(arm) for arm in arms):
+            arms.append(ERROR_RESPONSE_SCHEMA)
+        if len(arms) == 1:
+            return arms[0]
+        # FastMCP requires a root object type; keep success/error alternatives under it.
+        return {"type": "object", "oneOf": arms}
 
-    if candidate.get("type") != "object":
+    if not _is_publishable_object(schema):
         return None
+    if _looks_like_error_schema(schema):
+        return schema
+    return {"type": "object", "oneOf": [schema, ERROR_RESPONSE_SCHEMA]}
 
-    props = candidate.get("properties")
+
+def _is_publishable_object(schema: dict[str, Any]) -> bool:
+    if schema.get("type") != "object":
+        return False
+    props = schema.get("properties")
     if not isinstance(props, dict) or not props:
-        return None
-    if not _properties_described(props):
-        return None
-    return candidate
+        return False
+    return _properties_described(props)
+
+
+def _looks_like_error_schema(schema: dict[str, Any]) -> bool:
+    props = schema.get("properties")
+    return isinstance(props, dict) and "error" in props
 
 
 def _properties_described(properties: dict[str, Any]) -> bool:

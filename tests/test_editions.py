@@ -162,13 +162,35 @@ TOOLS_DETAIL_CODE = """
 import asyncio, json
 from fastmcp import Client
 import kafka_schema_registry_unified_mcp as m
+
+def _arms(schema):
+    if not schema:
+        return []
+    if "oneOf" in schema:
+        return [arm for arm in schema["oneOf"] if isinstance(arm, dict)]
+    if schema.get("type") == "object" and "properties" in schema:
+        return [schema]
+    return []
+
 async def main():
     async with Client(m.mcp) as c:
         tools = await c.list_tools()
         payload = []
         for t in tools:
             props = (t.inputSchema or {}).get("properties") or {}
-            out_props = ((t.outputSchema or {}).get("properties") or {}) if t.outputSchema else {}
+            arms = _arms(t.outputSchema)
+            arm_props = []
+            for arm in arms:
+                out_props = (arm.get("properties") or {})
+                arm_props.append(
+                    {
+                        "has_error": "error" in out_props,
+                        "props": {
+                            name: (schema or {}).get("description")
+                            for name, schema in out_props.items()
+                        },
+                    }
+                )
             payload.append(
                 {
                     "name": t.name,
@@ -176,9 +198,7 @@ async def main():
                     "input_props": {
                         name: (schema or {}).get("description") for name, schema in props.items()
                     },
-                    "output_props": {
-                        name: (schema or {}).get("description") for name, schema in out_props.items()
-                    },
+                    "output_arms": arm_props,
                     "has_output_schema": bool(t.outputSchema),
                 }
             )
@@ -202,9 +222,12 @@ def test_glama_profile_tool_definitions_are_tdqs_ready():
         for prop, prop_desc in tool["input_props"].items():
             assert prop_desc, f"{tool['name']}.{prop} missing input description"
         assert tool["has_output_schema"], tool["name"]
-        assert tool["output_props"], tool["name"]
-        for prop, prop_desc in tool["output_props"].items():
-            assert prop_desc, f"{tool['name']}.{prop} missing output description"
+        assert tool["output_arms"], tool["name"]
+        assert any(arm["has_error"] for arm in tool["output_arms"]), tool["name"]
+        for arm in tool["output_arms"]:
+            assert arm["props"], tool["name"]
+            for prop, prop_desc in arm["props"].items():
+                assert prop_desc, f"{tool['name']}.{prop} missing output description"
 
 
 def test_full_catalog_descriptions_drop_backward_compat_note():

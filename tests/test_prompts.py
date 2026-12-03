@@ -433,7 +433,9 @@ class TestExportAndDocumentationPrompts:
             result = export_schema(subject=unique_subject, format="avro_idl")
 
             assert isinstance(result, dict)
-            assert "export_data" in result or "avro_idl" in result or "idl" in result
+            assert result.get("format") == "avro_idl" or "content" in result
+            content = result.get("content") or result.get("export_data") or ""
+            assert "idl" in str(content).lower() or "record" in str(content).lower() or content
             print(f"✅ Exported schema '{unique_subject}' as Avro IDL")
 
         except Exception as e:

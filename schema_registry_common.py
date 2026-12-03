@@ -1374,18 +1374,45 @@ def export_schema(
     version: str = "latest",
     context: Optional[str] = None,
     format: str = "json",
-) -> Union[Dict[str, Any], str]:
-    """Export a single schema in the specified format."""
+) -> Dict[str, Any]:
+    """Export a single schema in the specified format.
+
+    Always returns an object. ``avro_idl`` (and the ``avro-idl`` alias) put the
+    IDL text in ``content`` rather than returning a bare string.
+    """
     try:
         schema_data = get_schema_with_metadata(client, subject, version, context)
         if "error" in schema_data:
             return schema_data
 
-        if format == "avro_idl":
+        normalized = "avro_idl" if format in {"avro_idl", "avro-idl"} else format
+        if normalized == "avro_idl":
             schema_str = schema_data.get("schema", "")
-            return format_schema_as_avro_idl(schema_str, subject)
-        else:
-            return schema_data
+            if isinstance(schema_str, dict):
+                schema_str = json.dumps(schema_str)
+            version_value = schema_data.get("version", version)
+            try:
+                version_number = int(version_value)
+            except (TypeError, ValueError):
+                version_number = 1
+            return {
+                "subject": schema_data.get("subject", subject),
+                "version": version_number,
+                "id": schema_data.get("id"),
+                "format": "avro_idl",
+                "content": format_schema_as_avro_idl(str(schema_str), subject),
+                "schema": schema_data.get("schema"),
+                "metadata": schema_data.get("metadata"),
+            }
+
+        schema_data = dict(schema_data)
+        schema_data["format"] = normalized or "json"
+        if "content" not in schema_data and "schema" in schema_data:
+            schema_value = schema_data["schema"]
+            schema_data["content"] = (
+                json.dumps(schema_value, indent=2) if isinstance(schema_value, dict) else str(schema_value)
+            )
+        return schema_data
     except Exception as e:
         return {"error": public_error_message(e)}
 
