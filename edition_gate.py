@@ -28,18 +28,20 @@ def publishable_output_schema(tool_name: str) -> dict[str, Any] | None:
         arms = [arm for arm in schema["oneOf"] if _is_publishable_object(arm)]
         if not arms:
             return None
-        if not any(_looks_like_error_schema(arm) for arm in arms):
+        if not any(_is_required_error_schema(arm) for arm in arms):
             arms.append(ERROR_RESPONSE_SCHEMA)
         if len(arms) == 1:
             return arms[0]
         # FastMCP requires a root object type; keep success/error alternatives under it.
-        return {"type": "object", "oneOf": arms}
+        combiner = "anyOf" if any(_is_mixed_status_error_schema(arm) for arm in arms) else "oneOf"
+        return {"type": "object", combiner: arms}
 
     if not _is_publishable_object(schema):
         return None
-    if _looks_like_error_schema(schema):
+    if _is_required_error_schema(schema):
         return schema
-    return {"type": "object", "oneOf": [schema, ERROR_RESPONSE_SCHEMA]}
+    combiner = "anyOf" if _is_mixed_status_error_schema(schema) else "oneOf"
+    return {"type": "object", combiner: [schema, ERROR_RESPONSE_SCHEMA]}
 
 
 def _is_publishable_object(schema: dict[str, Any]) -> bool:
@@ -51,9 +53,18 @@ def _is_publishable_object(schema: dict[str, Any]) -> bool:
     return _properties_described(props)
 
 
-def _looks_like_error_schema(schema: dict[str, Any]) -> bool:
+def _is_required_error_schema(schema: dict[str, Any]) -> bool:
+    """True when ``error`` is a required property (pure error responses)."""
     props = schema.get("properties")
-    return isinstance(props, dict) and "error" in props
+    required = schema.get("required") or []
+    return isinstance(props, dict) and "error" in props and "error" in required
+
+
+def _is_mixed_status_error_schema(schema: dict[str, Any]) -> bool:
+    """True when ``error`` is optional beside other success fields (e.g. connection tests)."""
+    props = schema.get("properties")
+    required = schema.get("required") or []
+    return isinstance(props, dict) and "error" in props and "error" not in required
 
 
 def _properties_described(properties: dict[str, Any]) -> bool:

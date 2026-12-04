@@ -2082,7 +2082,8 @@ async def migrate_schema(
         subject: Schema Registry subject name, for example ``user-value``.
         source_registry: Source registry name, for example ``development``.
         target_registry: Target registry name, for example ``production``.
-        dry_run: When true, report actions without writing. Default true.
+        dry_run: When true, report actions without writing. Default false — omit only
+            when you intend to write; pass ``true`` explicitly for a preview.
         preserve_ids: Attempt to preserve schema ids. Default true.
         source_context: Source context name, for example ``staging``.
         target_context: Target context name, for example ``production``.

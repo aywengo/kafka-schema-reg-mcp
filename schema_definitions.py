@@ -645,37 +645,55 @@ REGISTRY_STATISTICS_SCHEMA = {
             "minimum": 0,
             "description": "Total number of contexts",
         },
-        "total_subjects": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Total number of subjects",
-        },
         "total_schemas": {
             "type": "integer",
             "minimum": 0,
-            "description": "Total number of schema versions",
+            "description": "Total number of schemas (subjects) counted",
+        },
+        "total_versions": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total number of schema versions counted",
+        },
+        "average_versions_per_schema": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Mean versions per schema in the counted scope",
         },
         "contexts": {
-            "type": "array",
+            "type": ["array", "null"],
             "items": {
                 "type": "object",
                 "properties": {
-                    "name": {"type": "string"},
-                    "subject_count": {"type": "integer", "minimum": 0},
-                    "schema_count": {"type": "integer", "minimum": 0},
+                    "context": {"type": "string", "description": "Context name"},
+                    "schemas": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Schema (subject) count in the context",
+                    },
+                    "versions": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Version count in the context",
+                    },
+                    "error": {
+                        "type": "string",
+                        "description": "Per-context collection error, if any",
+                    },
                 },
-                "required": ["name", "subject_count", "schema_count"],
+                "required": ["context"],
+                "additionalProperties": True,
             },
-            "description": "Per-context statistics",
+            "description": "Per-context statistics, or null when details were omitted",
         },
-        "generated_at": {
+        "counted_at": {
             "type": "string",
             "format": "date-time",
             "description": "When statistics were generated",
         },
         **METADATA_FIELDS,
     },
-    "required": ["total_contexts", "total_subjects", "total_schemas"],
+    "required": ["total_contexts", "total_schemas", "total_versions"],
     "additionalProperties": True,
 }
 
