@@ -114,10 +114,12 @@ GET_SCHEMA_SCHEMA = {
                 "id": {"type": "integer", "minimum": 1, "description": "Unique schema ID"},
                 "schema": {
                     "oneOf": [
-                        {"type": "string", "description": "The schema definition as JSON string"},
-                        {"type": "object", "description": "The schema definition as JSON object"},
+                        {"type": "string", "description": "Schema as a JSON string"},
+                        {"type": "object", "description": "Parsed object schema"},
+                        {"type": "array", "description": "Parsed Avro union schema"},
+                        {"type": "boolean", "description": "Boolean JSON Schema (true/false)"},
                     ],
-                    "description": "The schema definition as JSON string or object",
+                    "description": "Schema definition (string, object, union array, or boolean JSON Schema)",
                 },
                 "schemaType": {
                     "type": "string",
@@ -875,7 +877,7 @@ TASK_LIST_SCHEMA = {
 
 # ===== BATCH OPERATION SCHEMAS =====
 
-# Batch operation response
+# Batch operation response (generic; not used by context cleanup tools)
 BATCH_OPERATION_SCHEMA = {
     "type": "object",
     "properties": {
@@ -905,6 +907,142 @@ BATCH_OPERATION_SCHEMA = {
         **METADATA_FIELDS,
     },
     "required": ["operation", "dry_run", "total_items", "successful", "failed"],
+    "additionalProperties": True,
+}
+
+# clear_context_batch response (matches batch_operations.clear_context_batch_tool)
+CLEAR_CONTEXT_BATCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "subjects_found": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Subjects found in the context",
+        },
+        "subjects_deleted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Subjects deleted (0 for dry runs)",
+        },
+        "context_deleted": {
+            "type": "boolean",
+            "description": "Whether the context itself was or would be deleted",
+        },
+        "dry_run": {"type": "boolean", "description": "Whether this was a dry run"},
+        "duration_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Wall-clock duration in seconds",
+        },
+        "success_rate": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Percent of subject deletions that succeeded",
+        },
+        "performance": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Subjects processed per second",
+        },
+        "message": {"type": "string", "description": "Human-readable result summary"},
+        "registry": {"type": "string", "description": "Registry name operated on"},
+        "batching_method": {
+            "type": "string",
+            "description": "How deletions were issued (e.g. application_level)",
+        },
+        "compliance_note": {
+            "type": "string",
+            "description": "Protocol compliance note for the batching method",
+        },
+        "errors": {
+            "type": ["array", "null"],
+            "items": {"type": "string"},
+            "description": "Per-subject error messages, or null when none",
+        },
+        "error": {
+            "type": "string",
+            "description": "Top-level error when the batch could not run",
+        },
+        **METADATA_FIELDS,
+    },
+    "required": [
+        "subjects_found",
+        "subjects_deleted",
+        "context_deleted",
+        "dry_run",
+        "message",
+    ],
+    "additionalProperties": True,
+}
+
+# clear_multiple_contexts_batch response
+CLEAR_MULTIPLE_CONTEXTS_BATCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "contexts_processed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of contexts processed",
+        },
+        "total_subjects_found": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Subjects found across all contexts",
+        },
+        "total_subjects_deleted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Subjects deleted across all contexts",
+        },
+        "contexts_deleted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Contexts deleted after clearing",
+        },
+        "dry_run": {"type": "boolean", "description": "Whether this was a dry run"},
+        "duration_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Wall-clock duration in seconds",
+        },
+        "success_rate": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Overall success rate percent",
+        },
+        "performance": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Subjects processed per second",
+        },
+        "message": {"type": "string", "description": "Human-readable result summary"},
+        "batching_method": {
+            "type": "string",
+            "description": "How deletions were issued (e.g. application_level)",
+        },
+        "compliance_note": {
+            "type": "string",
+            "description": "Protocol compliance note for the batching method",
+        },
+        "errors": {
+            "type": ["array", "null"],
+            "items": {"type": "string"},
+            "description": "Collected error messages, or null when none",
+        },
+        "error": {
+            "type": "string",
+            "description": "Top-level error when the batch could not run",
+        },
+        **METADATA_FIELDS,
+    },
+    "required": [
+        "contexts_processed",
+        "total_subjects_found",
+        "total_subjects_deleted",
+        "contexts_deleted",
+        "dry_run",
+        "message",
+    ],
     "additionalProperties": True,
 }
 
@@ -987,10 +1125,12 @@ GET_SCHEMA_BY_ID_SCHEMA = {
         "id": {"type": "integer", "minimum": 1, "description": "Unique schema ID"},
         "schema": {
             "oneOf": [
-                {"type": "string", "description": "The schema definition as JSON string"},
-                {"type": "object", "description": "The schema definition as JSON object"},
+                {"type": "string", "description": "Schema as a JSON string"},
+                {"type": "object", "description": "Parsed object schema"},
+                {"type": "array", "description": "Parsed Avro union schema"},
+                {"type": "boolean", "description": "Boolean JSON Schema (true/false)"},
             ],
-            "description": "The schema definition as JSON string or object",
+            "description": "Schema definition (string, object, union array, or boolean JSON Schema)",
         },
         "schemaType": {
             "type": "string",
@@ -1183,8 +1323,8 @@ TOOL_OUTPUT_SCHEMAS = {
     "get_registry_statistics": REGISTRY_STATISTICS_SCHEMA,
     "get_registry_insights": REGISTRY_INSIGHTS_SCHEMA,
     # Batch Operations
-    "clear_context_batch": BATCH_OPERATION_SCHEMA,
-    "clear_multiple_contexts_batch": BATCH_OPERATION_SCHEMA,
+    "clear_context_batch": CLEAR_CONTEXT_BATCH_SCHEMA,
+    "clear_multiple_contexts_batch": CLEAR_MULTIPLE_CONTEXTS_BATCH_SCHEMA,
     # Task Management
     "get_task_status": {
         "oneOf": [

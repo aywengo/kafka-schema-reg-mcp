@@ -1347,13 +1347,20 @@ def get_schema_with_metadata(
         if "error" in schema_data:
             return schema_data
 
-        # Ensure schema is parsed as JSON object if it's a string
+        # Ensure schema is parsed as JSON when the registry stored a JSON text.
+        # Avro's null type name is the JSON text ``null``; json.loads yields
+        # None, so restore the type name string instead of dropping it.
         if isinstance(schema_data.get("schema"), str):
+            raw_schema = schema_data["schema"]
             try:
-                schema_data["schema"] = json.loads(schema_data["schema"])
+                parsed_schema = json.loads(raw_schema)
             except (json.JSONDecodeError, TypeError):
-                # Keep as string if not valid JSON
                 pass
+            else:
+                if parsed_schema is None and raw_schema.strip() == "null":
+                    schema_data["schema"] = "null"
+                else:
+                    schema_data["schema"] = parsed_schema
 
         # Add export metadata
         schema_data["metadata"] = {
@@ -1393,14 +1400,12 @@ def schema_export_content(
             return json.dumps(schema_value, indent=2)
         return str(schema_value)
 
+    # Values are already parsed by get_schema_with_metadata. Re-loading a string
+    # like ``"null"`` would turn the Avro null type name into JSON null.
     if isinstance(schema_value, (dict, list)):
         return json.dumps(schema_value, indent=2)
-    if isinstance(schema_value, str):
-        try:
-            return json.dumps(json.loads(schema_value), indent=2)
-        except json.JSONDecodeError:
-            # Avro primitive type name such as ``string``.
-            return json.dumps(schema_value)
+    if schema_value is None:
+        return json.dumps("null")
     return json.dumps(schema_value)
 
 

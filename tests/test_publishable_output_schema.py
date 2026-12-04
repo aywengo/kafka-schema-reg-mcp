@@ -153,6 +153,8 @@ def test_export_schema_accepts_avro_idl_alias() -> None:
 def test_schema_export_content_serializes_unions_and_primitives_as_json() -> None:
     assert json.loads(schema_export_content(["null", "string"])) == ["null", "string"]
     assert json.loads(schema_export_content("string")) == "string"
+    assert json.loads(schema_export_content("null")) == "null"
+    assert json.loads(schema_export_content(None)) == "null"
     assert json.loads(schema_export_content({"type": "int"})) == {"type": "int"}
     assert schema_export_content('syntax = "proto3";', schema_type="PROTOBUF") == 'syntax = "proto3";'
 
@@ -163,6 +165,84 @@ def test_export_schema_json_content_for_list_and_primitive_schemas() -> None:
 
     primitive_result = export_schema(_FakeClient(schema="string"), "prim-value", format="json")
     assert json.loads(primitive_result["content"]) == "string"
+
+    # Registry stores Avro null as the JSON text ``null``; keep the type name.
+    null_result = export_schema(_FakeClient(schema="null"), "null-value", format="json")
+    assert null_result["schema"] == "null"
+    assert json.loads(null_result["content"]) == "null"
+
+
+def test_get_schema_published_schema_allows_array_and_boolean() -> None:
+    schema = publishable_output_schema("get_schema")
+    assert schema is not None
+    base = {
+        "subject": "s",
+        "version": 1,
+        "id": 1,
+        "registry_mode": "single",
+        "mcp_protocol_version": "2025-06-18",
+        "timestamp": "2026-12-04T00:00:00",
+    }
+    jsonschema.validate({**base, "schema": ["null", "string"]}, schema)
+    jsonschema.validate({**base, "schema": True}, schema)
+
+    by_id = publishable_output_schema("get_schema_by_id")
+    assert by_id is not None
+    jsonschema.validate(
+        {
+            "id": 1,
+            "schema": ["null", "int"],
+            "registry_mode": "single",
+            "mcp_protocol_version": "2025-06-18",
+            "timestamp": "2026-12-04T00:00:00",
+        },
+        by_id,
+    )
+
+
+def test_cleanup_batch_schemas_match_handler_shapes() -> None:
+    clear_one = publishable_output_schema("clear_context_batch")
+    assert clear_one is not None
+    jsonschema.validate(
+        {
+            "subjects_found": 3,
+            "subjects_deleted": 0,
+            "context_deleted": True,
+            "dry_run": True,
+            "duration_seconds": 0.01,
+            "success_rate": 100.0,
+            "performance": 0.0,
+            "message": "DRY RUN: Would delete 3 subjects",
+            "registry": "default",
+            "batching_method": "application_level",
+            "registry_mode": "single",
+            "mcp_protocol_version": "2025-06-18",
+            "timestamp": "2026-12-04T00:00:00",
+        },
+        clear_one,
+    )
+
+    clear_many = publishable_output_schema("clear_multiple_contexts_batch")
+    assert clear_many is not None
+    jsonschema.validate(
+        {
+            "contexts_processed": 2,
+            "total_subjects_found": 5,
+            "total_subjects_deleted": 5,
+            "contexts_deleted": 2,
+            "dry_run": False,
+            "duration_seconds": 1.2,
+            "success_rate": 100.0,
+            "performance": 4.1,
+            "message": "Cleared 2 contexts",
+            "errors": None,
+            "batching_method": "application_level",
+            "registry_mode": "single",
+            "mcp_protocol_version": "2025-06-18",
+            "timestamp": "2026-12-04T00:00:00",
+        },
+        clear_many,
+    )
 
 
 def test_export_schema_tool_returns_error_without_success_fields() -> None:
