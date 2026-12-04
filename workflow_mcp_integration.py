@@ -42,9 +42,21 @@ class WorkflowMCPTools:
     def _register_tools(self):
         """Register MCP tools for workflow management."""
 
-        @self.mcp.tool(description="Start a multi-step workflow for complex Schema Registry operations")
+        @self.mcp.tool(
+            description=(
+                "Start a multi-step workflow by id and return the first elicitation step. "
+                "Use list_workflows to discover ids, then describe_workflow for step details. "
+                "Use guided_schema_evolution or migrate_* when a dedicated tool already covers "
+                "the task. May prompt the user; does not mutate Schema Registry until a later step."
+            ),
+        )
         async def start_workflow(workflow_id: str, initial_context: Optional[Dict[str, Any]] = None) -> str:
-            """Start a multi-step workflow."""
+            """Start a multi-step workflow.
+
+            Args:
+                workflow_id: Workflow id from list_workflows, for example ``schema_evolution_assistant``.
+                initial_context: Optional starting context object, for example ``{"subject": "user-value"}``.
+            """
             try:
                 # Get workflow definition
                 workflow = get_workflow_by_id(workflow_id)
@@ -75,7 +87,13 @@ class WorkflowMCPTools:
                 logger.error(f"Error starting workflow: {str(e)}")
                 return json.dumps({"error": f"Failed to start workflow: {public_error_message(e)}"})
 
-        @self.mcp.tool(description="List available multi-step workflows")
+        @self.mcp.tool(
+            description=(
+                "List multi-step workflow definitions with ids, names, and step counts. "
+                "Use describe_workflow for one workflow's steps, or guided_* / migrate_* when a "
+                "dedicated tool fits. Read-only; does not start a workflow."
+            ),
+        )
         async def list_workflows() -> str:
             """List all available workflows."""
             workflows = get_all_workflows()
@@ -94,9 +112,19 @@ class WorkflowMCPTools:
 
             return json.dumps({"workflows": workflow_list, "total": len(workflow_list)})
 
-        @self.mcp.tool(description="Get the status of active workflows")
+        @self.mcp.tool(
+            description=(
+                "Return status for active or completed workflow instances. "
+                "Use list_workflows for definitions, or abort_workflow to cancel. "
+                "Read-only regarding Schema Registry; inspects local workflow state."
+            ),
+        )
         async def workflow_status(instance_id: Optional[str] = None) -> str:
-            """Get workflow status."""
+            """Get workflow status.
+
+            Args:
+                instance_id: Optional running instance id. Omit to list all active workflows.
+            """
             if instance_id:
                 # Get specific workflow status
                 state = self.multi_step_manager.active_states.get(instance_id)
@@ -136,9 +164,19 @@ class WorkflowMCPTools:
                 active = self.multi_step_manager.get_active_workflows()
                 return json.dumps({"active_workflows": active, "total_active": len(active)})
 
-        @self.mcp.tool(description="Abort an active workflow")
+        @self.mcp.tool(
+            description=(
+                "Abort one active workflow instance and return whether it was cancelled. "
+                "Use workflow_status to find instance ids. Does not roll back Schema Registry "
+                "writes already completed by earlier steps."
+            ),
+        )
         async def abort_workflow(instance_id: str) -> str:
-            """Abort an active workflow."""
+            """Abort an active workflow.
+
+            Args:
+                instance_id: Running workflow instance id to cancel.
+            """
             success = await self.multi_step_manager.abort_workflow(instance_id)
 
             if success:
@@ -150,9 +188,19 @@ class WorkflowMCPTools:
                     {"error": f"Failed to abort workflow '{instance_id}'. It may not exist or already be completed."}
                 )
 
-        @self.mcp.tool(description="Get detailed information about a workflow definition")
+        @self.mcp.tool(
+            description=(
+                "Return one workflow definition including its step graph and field prompts. "
+                "Use list_workflows to discover ids before calling this. Read-only; does not "
+                "start the workflow."
+            ),
+        )
         async def describe_workflow(workflow_id: str) -> str:
-            """Get detailed workflow information."""
+            """Get detailed workflow information.
+
+            Args:
+                workflow_id: Workflow id from list_workflows, for example ``schema_evolution_assistant``.
+            """
             workflow = get_workflow_by_id(workflow_id)
 
             if not workflow:
@@ -194,9 +242,10 @@ class WorkflowMCPTools:
 
         @self.mcp.tool(
             description=(
-                "Start the Schema Evolution Assistant workflow. "
-                "This guided workflow helps you safely evolve schemas by analyzing changes, "
-                "suggesting strategies, and coordinating consumer updates."
+                "Plan a safe schema evolution: detect added, removed, and changed fields and "
+                "return a step plan. Use check_compatibility for a single pass/fail check, or "
+                "register_schema once the change is approved. Read-only planner; may elicit "
+                "missing input and does not register schemas itself."
             ),
         )
         async def guided_schema_evolution(
@@ -206,7 +255,15 @@ class WorkflowMCPTools:
             strategy: Optional[str] = None,
             ctx: Context = None,
         ) -> Any:
-            """Plan a safe schema evolution, asking for missing input over MRTR."""
+            """Plan a safe schema evolution, asking for missing input over MRTR.
+
+            Args:
+                subject: Schema Registry subject name, for example ``user-value``.
+                current_schema: Optional current schema JSON string.
+                proposed_schema: Proposed schema JSON string.
+                strategy: Compatibility strategy ``BACKWARD``, ``FORWARD``, ``FULL``, or ``NONE``.
+                ctx: MCP request context used for elicitation. Provided by the server.
+            """
             if (subject is None or proposed_schema is None) and ctx is not None:
                 form = {
                     "type": "object",
@@ -293,7 +350,13 @@ class WorkflowMCPTools:
                 }
             )
 
-        @self.mcp.tool(description="Start the Schema Migration Wizard workflow for guided schema migration")
+        @self.mcp.tool(
+            description=(
+                "Plan a schema migration between registries and return ordered steps. "
+                "Use migrate_schema or migrate_context to execute. Read-only planner; may "
+                "elicit missing endpoints and does not write schemas itself."
+            ),
+        )
         async def guided_schema_migration(
             source_registry: Optional[str] = None,
             target_registry: Optional[str] = None,
@@ -301,7 +364,15 @@ class WorkflowMCPTools:
             dry_run: Optional[bool] = None,
             ctx: Context = None,
         ) -> Any:
-            """Plan a schema migration, asking for missing inputs over MRTR."""
+            """Plan a schema migration, asking for missing inputs over MRTR.
+
+            Args:
+                source_registry: Source registry name, for example ``development``.
+                target_registry: Target registry name, for example ``production``.
+                subject: Optional subject filter, for example ``user-value``.
+                dry_run: When true, plan assumes preview-only execution. Default true.
+                ctx: MCP request context used for elicitation. Provided by the server.
+            """
             if (source_registry is None or target_registry is None) and ctx is not None:
                 form = {
                     "type": "object",
@@ -349,7 +420,13 @@ class WorkflowMCPTools:
                 }
             )
 
-        @self.mcp.tool(description="Start the Context Reorganization workflow for reorganizing schemas across contexts")
+        @self.mcp.tool(
+            description=(
+                "Plan moving schemas between contexts and return ordered reorganization steps. "
+                "Use migrate_context to execute. Read-only planner; may elicit missing context "
+                "names and does not move schemas itself."
+            ),
+        )
         async def guided_context_reorganization(
             registry: Optional[str] = None,
             source_context: Optional[str] = None,
@@ -357,7 +434,15 @@ class WorkflowMCPTools:
             dry_run: Optional[bool] = None,
             ctx: Context = None,
         ) -> Any:
-            """Plan a context reorganization, asking for missing inputs over MRTR."""
+            """Plan a context reorganization, asking for missing inputs over MRTR.
+
+            Args:
+                registry: Registry name, for example ``development``.
+                source_context: Source context name, for example ``staging``.
+                target_context: Target context name, for example ``production``.
+                dry_run: When true, plan assumes preview-only execution. Default true.
+                ctx: MCP request context used for elicitation. Provided by the server.
+            """
             if (source_context is None or target_context is None) and ctx is not None:
                 form = {
                     "type": "object",
@@ -405,7 +490,14 @@ class WorkflowMCPTools:
                 }
             )
 
-        @self.mcp.tool(description="Start the Disaster Recovery Setup workflow")
+        @self.mcp.tool(
+            description=(
+                "Plan disaster-recovery setup from RPO, RTO, and failure scenarios and return "
+                "a runbook-oriented plan. Use export_global for backups and restore_bundle for "
+                "recovery execution. Read-only planner; may elicit missing inputs and does not "
+                "call restore_bundle itself."
+            ),
+        )
         async def guided_disaster_recovery(
             registry: Optional[str] = None,
             backup_target: Optional[str] = None,
@@ -419,10 +511,18 @@ class WorkflowMCPTools:
         ) -> Any:
             """Plan a disaster-recovery setup from RPO, RTO and scenarios, asking for missing inputs over MRTR.
 
-            rpo: real-time, under-1-hour, under-24-hours or weekly.
-            rto: under-5-minutes, under-1-hour, under-4-hours or under-24-hours.
-            scenarios: any of datacenter-failure, region-outage, corruption, accidental-deletion.
-            The plan names restore_bundle for verification and recovery; this tool does not call it.
+            Args:
+                registry: Registry name, for example ``production``.
+                backup_target: Backup URI or bucket, for example ``s3://backups/schemas``.
+                schedule: Backup schedule string; empty follows the RPO.
+                verify_restore: When true, include restore verification steps. Default true.
+                rpo: Maximum acceptable schema loss: ``real-time``, ``under-1-hour``,
+                    ``under-24-hours``, or ``weekly``.
+                rto: Recovery time objective: ``under-5-minutes``, ``under-1-hour``,
+                    ``under-4-hours``, or ``under-24-hours``.
+                scenarios: Failure scenarios such as ``datacenter-failure`` or ``corruption``.
+                include_runbook: When true, include runbook text in the plan.
+                ctx: MCP request context used for elicitation. Provided by the server.
             """
             if backup_target is None and ctx is not None:
                 form = {

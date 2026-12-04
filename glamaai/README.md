@@ -73,6 +73,7 @@ docker run -it --rm \
 | `MCP_PATH` | Server path | No | `/mcp` |
 | `VIEWONLY` | View-only mode | No | `false` |
 | `MCP_PROXY_DEBUG` | Enable proxy debug mode | No | - |
+| `MCP_TOOL_PROFILE` | `full` or `glama` (15-tool TDQS surface; `glama` overrides edition gates) | No | `glama` (baked into this image) |
 
 ## Architecture
 

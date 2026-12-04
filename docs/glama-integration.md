@@ -107,6 +107,20 @@ chmod +x test-docker-glama.sh
 | `MCP_PATH` | API path | `/mcp` |
 | `VIEWONLY` | View-only mode | `false` |
 | `MCP_PROXY_DEBUG` | Debug logging | `false` |
+| `MCP_TOOL_PROFILE` | Tool-list profile: `full` (edition catalog) or `glama` (15-tool TDQS surface) | `full` |
+
+### Glama tool profile
+
+`glamaai/Dockerfile.glama` sets `MCP_TOOL_PROFILE=glama`. That is an **edition
+override**, not only a narrower list: registration ignores `min_edition` and
+always exposes the fixed 15-tool allowlist (core reads plus `register_schema`,
+config/mode updates, and `delete_subject`), including write/destructive tools
+even if `MCP_EDITION=viewer`. Use it only for Glama scoring sandboxes.
+
+It does **not** change the public `viewer` / `editor` / `admin` catalogs used by
+`:stable` and related tags, which keep `MCP_TOOL_PROFILE=full` (or unset). Set
+`MCP_TOOL_PROFILE=glama` on the process Glama inspects if the root image is
+scanned instead of the Glama Dockerfile.
 
 ### Production Configuration
 

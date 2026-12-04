@@ -1347,13 +1347,20 @@ def get_schema_with_metadata(
         if "error" in schema_data:
             return schema_data
 
-        # Ensure schema is parsed as JSON object if it's a string
+        # Ensure schema is parsed as JSON when the registry stored a JSON text.
+        # Avro's null type name is the JSON text ``null``; json.loads yields
+        # None, so restore the type name string instead of dropping it.
         if isinstance(schema_data.get("schema"), str):
+            raw_schema = schema_data["schema"]
             try:
-                schema_data["schema"] = json.loads(schema_data["schema"])
+                parsed_schema = json.loads(raw_schema)
             except (json.JSONDecodeError, TypeError):
-                # Keep as string if not valid JSON
                 pass
+            else:
+                if parsed_schema is None and raw_schema.strip() == "null":
+                    schema_data["schema"] = "null"
+                else:
+                    schema_data["schema"] = parsed_schema
 
         # Add export metadata
         schema_data["metadata"] = {
@@ -1368,24 +1375,91 @@ def get_schema_with_metadata(
         return {"error": public_error_message(e)}
 
 
+def schema_export_content(
+    schema_value: Any,
+    *,
+    format: str = "json",
+    schema_type: Optional[str] = None,
+    subject: str = "schema",
+) -> str:
+    """Serialize a schema value for export ``content``.
+
+    Avro/JSON values (objects, arrays, and primitive type names) become JSON text
+    via ``json.dumps``. Protobuf stays as raw text.
+    """
+    normalized_format = "avro_idl" if format in {"avro_idl", "avro-idl"} else (format or "json")
+    type_name = (schema_type or "AVRO").upper()
+
+    if normalized_format == "avro_idl":
+        if isinstance(schema_value, (dict, list)):
+            return format_schema_as_avro_idl(json.dumps(schema_value), subject)
+        return format_schema_as_avro_idl(str(schema_value), subject)
+
+    if type_name == "PROTOBUF":
+        if isinstance(schema_value, (dict, list)):
+            return json.dumps(schema_value, indent=2)
+        return str(schema_value)
+
+    # Values are already parsed by get_schema_with_metadata. Re-loading a string
+    # like ``"null"`` would turn the Avro null type name into JSON null.
+    if isinstance(schema_value, (dict, list)):
+        return json.dumps(schema_value, indent=2)
+    if schema_value is None:
+        return json.dumps("null")
+    return json.dumps(schema_value)
+
+
 def export_schema(
     client: RegistryClient,
     subject: str,
     version: str = "latest",
     context: Optional[str] = None,
     format: str = "json",
-) -> Union[Dict[str, Any], str]:
-    """Export a single schema in the specified format."""
+) -> Dict[str, Any]:
+    """Export a single schema in the specified format.
+
+    Always returns an object. ``avro_idl`` (and the ``avro-idl`` alias) put the
+    IDL text in ``content`` rather than returning a bare string.
+    """
     try:
         schema_data = get_schema_with_metadata(client, subject, version, context)
         if "error" in schema_data:
             return schema_data
 
-        if format == "avro_idl":
-            schema_str = schema_data.get("schema", "")
-            return format_schema_as_avro_idl(schema_str, subject)
-        else:
-            return schema_data
+        normalized = "avro_idl" if format in {"avro_idl", "avro-idl"} else format
+        schema_type = schema_data.get("schemaType") or schema_data.get("schema_type")
+        if normalized == "avro_idl":
+            schema_value = schema_data.get("schema", "")
+            if isinstance(schema_value, (dict, list)):
+                schema_for_idl = json.dumps(schema_value)
+            else:
+                schema_for_idl = str(schema_value)
+            version_value = schema_data.get("version", version)
+            try:
+                version_number = int(version_value)
+            except (TypeError, ValueError):
+                version_number = 1
+            return {
+                "subject": schema_data.get("subject", subject),
+                "version": version_number,
+                "id": schema_data.get("id"),
+                "format": "avro_idl",
+                "content": format_schema_as_avro_idl(schema_for_idl, subject),
+                "schema": schema_data.get("schema"),
+                "schemaType": schema_type,
+                "metadata": schema_data.get("metadata"),
+            }
+
+        schema_data = dict(schema_data)
+        schema_data["format"] = normalized or "json"
+        if "content" not in schema_data and "schema" in schema_data:
+            schema_data["content"] = schema_export_content(
+                schema_data["schema"],
+                format=schema_data["format"],
+                schema_type=schema_type,
+                subject=subject,
+            )
+        return schema_data
     except Exception as e:
         return {"error": public_error_message(e)}
 

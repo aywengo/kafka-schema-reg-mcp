@@ -114,10 +114,12 @@ GET_SCHEMA_SCHEMA = {
                 "id": {"type": "integer", "minimum": 1, "description": "Unique schema ID"},
                 "schema": {
                     "oneOf": [
-                        {"type": "string", "description": "The schema definition as JSON string"},
-                        {"type": "object", "description": "The schema definition as JSON object"},
+                        {"type": "string", "description": "Schema as a JSON string"},
+                        {"type": "object", "description": "Parsed object schema"},
+                        {"type": "array", "description": "Parsed Avro union schema"},
+                        {"type": "boolean", "description": "Boolean JSON Schema (true/false)"},
                     ],
-                    "description": "The schema definition as JSON string or object",
+                    "description": "Schema definition (string, object, union array, or boolean JSON Schema)",
                 },
                 "schemaType": {
                     "type": "string",
@@ -476,6 +478,34 @@ LIST_CONTEXTS_SCHEMA = {
     "additionalProperties": True,
 }
 
+# Registry comparison response
+COMPARE_REGISTRIES_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "source_registry": {
+            "type": "string",
+            "description": "Source registry name compared",
+        },
+        "target_registry": {
+            "type": "string",
+            "description": "Target registry name compared",
+        },
+        "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the comparison was produced",
+        },
+        "differences": {
+            "type": "object",
+            "description": "Subject, context, and optional config differences between registries",
+            "additionalProperties": True,
+        },
+        **METADATA_FIELDS,
+    },
+    "required": ["source_registry", "target_registry", "differences"],
+    "additionalProperties": True,
+}
+
 # Context operation response (create/delete)
 CONTEXT_OPERATION_SCHEMA = {
     "type": "object",
@@ -502,8 +532,8 @@ EXPORT_SCHEMA_SCHEMA = {
         "version": {"type": "integer", "minimum": 1, "description": "Schema version"},
         "format": {
             "type": "string",
-            "enum": ["json", "avro-idl"],
-            "description": "Export format",
+            "enum": ["json", "avro_idl"],
+            "description": "Export format (``avro_idl``; ``avro-idl`` is accepted as an alias)",
         },
         "content": {"type": "string", "description": "Exported schema content"},
         "metadata": {"type": "object", "description": "Schema metadata"},
@@ -617,37 +647,55 @@ REGISTRY_STATISTICS_SCHEMA = {
             "minimum": 0,
             "description": "Total number of contexts",
         },
-        "total_subjects": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Total number of subjects",
-        },
         "total_schemas": {
             "type": "integer",
             "minimum": 0,
-            "description": "Total number of schema versions",
+            "description": "Total number of schemas (subjects) counted",
+        },
+        "total_versions": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total number of schema versions counted",
+        },
+        "average_versions_per_schema": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Mean versions per schema in the counted scope",
         },
         "contexts": {
-            "type": "array",
+            "type": ["array", "null"],
             "items": {
                 "type": "object",
                 "properties": {
-                    "name": {"type": "string"},
-                    "subject_count": {"type": "integer", "minimum": 0},
-                    "schema_count": {"type": "integer", "minimum": 0},
+                    "context": {"type": "string", "description": "Context name"},
+                    "schemas": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Schema (subject) count in the context",
+                    },
+                    "versions": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Version count in the context",
+                    },
+                    "error": {
+                        "type": "string",
+                        "description": "Per-context collection error, if any",
+                    },
                 },
-                "required": ["name", "subject_count", "schema_count"],
+                "required": ["context"],
+                "additionalProperties": True,
             },
-            "description": "Per-context statistics",
+            "description": "Per-context statistics, or null when details were omitted",
         },
-        "generated_at": {
+        "counted_at": {
             "type": "string",
             "format": "date-time",
             "description": "When statistics were generated",
         },
         **METADATA_FIELDS,
     },
-    "required": ["total_contexts", "total_subjects", "total_schemas"],
+    "required": ["total_contexts", "total_schemas", "total_versions"],
     "additionalProperties": True,
 }
 
@@ -663,10 +711,19 @@ REGISTRY_INSIGHTS_SCHEMA = {
     "properties": {
         "registry": {"type": "string", "description": "Registry name"},
         "scope": {"type": "string", "description": "'all' or the single context analysed"},
-        "contexts_analyzed": {"type": "array", "items": {"type": "string"}},
-        "total_subjects": {"type": "integer", "minimum": 0},
+        "contexts_analyzed": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Context names included in this report",
+        },
+        "total_subjects": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total subjects analysed in scope",
+        },
         "version_distribution": {
             "type": "object",
+            "description": "Version-count buckets and top subjects by sprawl",
             "properties": {
                 "buckets": {
                     "type": "object",
@@ -677,9 +734,14 @@ REGISTRY_INSIGHTS_SCHEMA = {
             },
             "required": ["buckets", "top_subjects"],
         },
-        "schema_types": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+        "schema_types": {
+            "type": "object",
+            "additionalProperties": {"type": "integer", "minimum": 0},
+            "description": "Counts of subjects by schema type such as AVRO or JSON",
+        },
         "compatibility": {
             "type": "object",
+            "description": "Global, context, and subject compatibility summary",
             "properties": {
                 "global_level": {"type": ["string", "null"]},
                 "context_levels": {"type": "object"},
@@ -690,6 +752,7 @@ REGISTRY_INSIGHTS_SCHEMA = {
         },
         "references": {
             "type": "object",
+            "description": "Most-referenced, dangling, and unverified schema references",
             "properties": {
                 "most_referenced": {"type": "array", "items": _INSIGHT_SUBJECT_REF},
                 "dangling": {"type": "array", "items": _INSIGHT_SUBJECT_REF},
@@ -699,6 +762,7 @@ REGISTRY_INSIGHTS_SCHEMA = {
         },
         "findings": {
             "type": "array",
+            "description": "Actionable findings such as VERSION_SPRAWL or COMPATIBILITY_NONE",
             "items": {
                 "type": "object",
                 "properties": {
@@ -714,9 +778,21 @@ REGISTRY_INSIGHTS_SCHEMA = {
                 "required": ["code", "severity", "context", "subject", "message"],
             },
         },
-        "errors": {"type": "array", "items": {"type": "object"}},
-        "limitations": {"type": "array", "items": {"type": "string"}},
-        "generated_at": {"type": "string", "format": "date-time"},
+        "errors": {
+            "type": "array",
+            "items": {"type": "object"},
+            "description": "Non-fatal collection errors encountered while building the report",
+        },
+        "limitations": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Known limitations of this point-in-time snapshot",
+        },
+        "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp when the report was generated",
+        },
         **METADATA_FIELDS,
     },
     "required": [
@@ -801,7 +877,7 @@ TASK_LIST_SCHEMA = {
 
 # ===== BATCH OPERATION SCHEMAS =====
 
-# Batch operation response
+# Batch operation response (generic; not used by context cleanup tools)
 BATCH_OPERATION_SCHEMA = {
     "type": "object",
     "properties": {
@@ -831,6 +907,142 @@ BATCH_OPERATION_SCHEMA = {
         **METADATA_FIELDS,
     },
     "required": ["operation", "dry_run", "total_items", "successful", "failed"],
+    "additionalProperties": True,
+}
+
+# clear_context_batch response (matches batch_operations.clear_context_batch_tool)
+CLEAR_CONTEXT_BATCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "subjects_found": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Subjects found in the context",
+        },
+        "subjects_deleted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Subjects deleted (0 for dry runs)",
+        },
+        "context_deleted": {
+            "type": "boolean",
+            "description": "Whether the context itself was or would be deleted",
+        },
+        "dry_run": {"type": "boolean", "description": "Whether this was a dry run"},
+        "duration_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Wall-clock duration in seconds",
+        },
+        "success_rate": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Percent of subject deletions that succeeded",
+        },
+        "performance": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Subjects processed per second",
+        },
+        "message": {"type": "string", "description": "Human-readable result summary"},
+        "registry": {"type": "string", "description": "Registry name operated on"},
+        "batching_method": {
+            "type": "string",
+            "description": "How deletions were issued (e.g. application_level)",
+        },
+        "compliance_note": {
+            "type": "string",
+            "description": "Protocol compliance note for the batching method",
+        },
+        "errors": {
+            "type": ["array", "null"],
+            "items": {"type": "string"},
+            "description": "Per-subject error messages, or null when none",
+        },
+        "error": {
+            "type": "string",
+            "description": "Top-level error when the batch could not run",
+        },
+        **METADATA_FIELDS,
+    },
+    "required": [
+        "subjects_found",
+        "subjects_deleted",
+        "context_deleted",
+        "dry_run",
+        "message",
+    ],
+    "additionalProperties": True,
+}
+
+# clear_multiple_contexts_batch response
+CLEAR_MULTIPLE_CONTEXTS_BATCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "contexts_processed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of contexts processed",
+        },
+        "total_subjects_found": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Subjects found across all contexts",
+        },
+        "total_subjects_deleted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Subjects deleted across all contexts",
+        },
+        "contexts_deleted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Contexts deleted after clearing",
+        },
+        "dry_run": {"type": "boolean", "description": "Whether this was a dry run"},
+        "duration_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Wall-clock duration in seconds",
+        },
+        "success_rate": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Overall success rate percent",
+        },
+        "performance": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Subjects processed per second",
+        },
+        "message": {"type": "string", "description": "Human-readable result summary"},
+        "batching_method": {
+            "type": "string",
+            "description": "How deletions were issued (e.g. application_level)",
+        },
+        "compliance_note": {
+            "type": "string",
+            "description": "Protocol compliance note for the batching method",
+        },
+        "errors": {
+            "type": ["array", "null"],
+            "items": {"type": "string"},
+            "description": "Collected error messages, or null when none",
+        },
+        "error": {
+            "type": "string",
+            "description": "Top-level error when the batch could not run",
+        },
+        **METADATA_FIELDS,
+    },
+    "required": [
+        "contexts_processed",
+        "total_subjects_found",
+        "total_subjects_deleted",
+        "contexts_deleted",
+        "dry_run",
+        "message",
+    ],
     "additionalProperties": True,
 }
 
@@ -913,10 +1125,12 @@ GET_SCHEMA_BY_ID_SCHEMA = {
         "id": {"type": "integer", "minimum": 1, "description": "Unique schema ID"},
         "schema": {
             "oneOf": [
-                {"type": "string", "description": "The schema definition as JSON string"},
-                {"type": "object", "description": "The schema definition as JSON object"},
+                {"type": "string", "description": "Schema as a JSON string"},
+                {"type": "object", "description": "Parsed object schema"},
+                {"type": "array", "description": "Parsed Avro union schema"},
+                {"type": "boolean", "description": "Boolean JSON Schema (true/false)"},
             ],
-            "description": "The schema definition as JSON string or object",
+            "description": "Schema definition (string, object, union array, or boolean JSON Schema)",
         },
         "schemaType": {
             "type": "string",
@@ -1000,6 +1214,7 @@ TOOL_OUTPUT_SCHEMAS = {
     "get_subjects_by_schema_id": GET_SUBJECTS_BY_SCHEMA_ID_SCHEMA,
     "check_compatibility": CHECK_COMPATIBILITY_SCHEMA,
     "list_subjects": LIST_SUBJECTS_SCHEMA,
+    "compare_registries": COMPARE_REGISTRIES_SCHEMA,
     # Registry Management
     "list_registries": LIST_REGISTRIES_SCHEMA,
     "get_registry_info": REGISTRY_INFO_SCHEMA,
@@ -1056,13 +1271,23 @@ TOOL_OUTPUT_SCHEMAS = {
             {
                 "type": "object",
                 "properties": {
-                    "subject": {"type": "string"},
+                    "subject": {
+                        "type": "string",
+                        "description": "Subject whose versions were deleted",
+                    },
                     "deleted_versions": {
                         "type": "array",
                         "items": {"type": "integer"},
+                        "description": "Version numbers removed by the delete",
                     },
-                    "permanent": {"type": "boolean"},
-                    "context": {"type": ["string", "null"]},
+                    "permanent": {
+                        "type": "boolean",
+                        "description": "True when the subject was permanently deleted",
+                    },
+                    "context": {
+                        "type": ["string", "null"],
+                        "description": "Schema context that held the subject, if any",
+                    },
                     **METADATA_FIELDS,
                 },
                 "required": ["subject", "deleted_versions"],
@@ -1098,8 +1323,8 @@ TOOL_OUTPUT_SCHEMAS = {
     "get_registry_statistics": REGISTRY_STATISTICS_SCHEMA,
     "get_registry_insights": REGISTRY_INSIGHTS_SCHEMA,
     # Batch Operations
-    "clear_context_batch": BATCH_OPERATION_SCHEMA,
-    "clear_multiple_contexts_batch": BATCH_OPERATION_SCHEMA,
+    "clear_context_batch": CLEAR_CONTEXT_BATCH_SCHEMA,
+    "clear_multiple_contexts_batch": CLEAR_MULTIPLE_CONTEXTS_BATCH_SCHEMA,
     # Task Management
     "get_task_status": {
         "oneOf": [

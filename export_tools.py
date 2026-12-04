@@ -10,7 +10,7 @@ with JSON Schema validation, type-safe responses, and HATEOAS navigation links.
 """
 
 import json
-from typing import TYPE_CHECKING, Any, Dict, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from _version import __version__
 from protocol_version import current_protocol_version
@@ -19,7 +19,7 @@ from schema_registry_common import export_context as common_export_context
 from schema_registry_common import export_global as common_export_global
 from schema_registry_common import export_schema as common_export_schema
 from schema_registry_common import export_subject as common_export_subject
-from schema_registry_common import get_default_client, public_error_message
+from schema_registry_common import get_default_client, public_error_message, schema_export_content
 from schema_validation import (
     create_error_response,
     structured_output,
@@ -50,7 +50,7 @@ def export_schema_tool(
     context: Optional[str] = None,
     format: str = "json",
     registry: Optional[str] = None,
-) -> Union[Dict[str, Any], str]:
+) -> Dict[str, Any]:
     """
     Export a single schema in the specified format.
 
@@ -58,7 +58,7 @@ def export_schema_tool(
         subject: The subject name
         version: The schema version (default: latest)
         context: Optional schema context
-        format: Export format (json, avro_idl)
+        format: Export format (json, avro_idl; avro-idl is accepted as an alias)
         registry: Optional registry name (ignored in single-registry mode)
 
     Returns:
@@ -77,42 +77,68 @@ def export_schema_tool(
                 registry_mode=registry_mode,
             )
 
-        result = common_export_schema(client, subject, version, context, format)
+        normalized_format = "avro_idl" if format in {"avro_idl", "avro-idl"} else format
+        result = common_export_schema(client, subject, version, context, normalized_format)
 
-        if isinstance(result, dict):
-            # Add structured output metadata
+        if isinstance(result, str):
+            # Defensive: older helpers returned bare IDL text.
+            result = {
+                "subject": subject,
+                "version": int(version) if str(version).isdigit() else 1,
+                "format": "avro_idl",
+                "content": result,
+            }
+
+        if not isinstance(result, dict):
+            return create_error_response(
+                "Unexpected export result type",
+                error_code="SCHEMA_EXPORT_FAILED",
+                registry_mode=registry_mode,
+            )
+
+        # Keep error responses free of success-only fields so they do not match
+        # both arms of the published success/error output schema.
+        if "error" in result:
             result["registry_mode"] = registry_mode
             result["mcp_protocol_version"] = current_protocol_version()
+            return result
 
-            # Ensure required fields for export schema
-            if "subject" not in result:
-                result["subject"] = subject
-            if "version" not in result:
-                result["version"] = version if version != "latest" else 1
-            if "format" not in result:
-                result["format"] = format
+        # Add structured output metadata
+        result["registry_mode"] = registry_mode
+        result["mcp_protocol_version"] = current_protocol_version()
 
-            # Ensure content field is present - this is required by the schema
-            if "content" not in result:
-                # Generate content from schema field
-                if "schema" in result:
-                    if format == "json":
-                        result["content"] = json.dumps(result["schema"], indent=2)
-                    else:
-                        result["content"] = str(result["schema"])
-                else:
-                    result["content"] = ""
+        # Ensure required fields for export schema
+        if "subject" not in result:
+            result["subject"] = subject
+        if "version" not in result:
+            result["version"] = int(version) if str(version).isdigit() else 1
+        if "format" not in result:
+            result["format"] = normalized_format
+        elif result["format"] == "avro-idl":
+            result["format"] = "avro_idl"
 
-            # Add resource links for dictionary results
-            registry_name = _get_registry_name_for_linking(registry_mode, client, registry)
-            result = add_links_to_response(
-                result,
-                "schema",
-                registry_name,
-                subject=subject,
-                version=version,
-                context=context,
-            )
+        # Ensure content field is present - this is required by the schema
+        if "content" not in result:
+            if "schema" in result:
+                result["content"] = schema_export_content(
+                    result["schema"],
+                    format=normalized_format,
+                    schema_type=result.get("schemaType") or result.get("schema_type"),
+                    subject=subject,
+                )
+            else:
+                result["content"] = ""
+
+        # Add resource links for dictionary results
+        registry_name = _get_registry_name_for_linking(registry_mode, client, registry)
+        result = add_links_to_response(
+            result,
+            "schema",
+            registry_name,
+            subject=subject,
+            version=version,
+            context=context,
+        )
 
         return result
     except Exception as e:
