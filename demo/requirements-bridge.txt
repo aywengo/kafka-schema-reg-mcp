@@ -1,8 +1,8 @@
-fastapi==0.162.5
-uvicorn[standard]==0.54.0
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
 httpx==0.29.0
 pydantic==2.14.4
-python-multipart==0.0.32
+python-multipart==0.0.34
 aiofiles==23.2.1
 python-json-logger==2.0.7
 asyncio-mqtt==0.16.2
