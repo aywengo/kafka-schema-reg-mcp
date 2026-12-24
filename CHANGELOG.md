@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-24
+
 ### Added
 
 - **`MCP_TOOL_PROFILE=glama`.** Optional 15-tool allowlist for Glama TDQS
