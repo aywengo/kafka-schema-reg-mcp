@@ -105,9 +105,14 @@ Design and implementation record for 3.1.0:
 
 ---
 
-## 🎉 What's New in v3.3.1 (Latest)
+## 🎉 What's New in v3.4.0 (Latest)
 
-### **zlib, extra admin skills, stable tags**
+### **Glama tool profile, TDQS descriptions, outputSchema**
+- Optional `MCP_TOOL_PROFILE=glama` 15-tool allowlist. Public viewer / editor / admin catalogs stay 40 / 43 / 68
+- Tool descriptions rewritten for TDQS: purpose, sibling tools, and side effects
+- Described `outputSchema` on `tools/list` when properties are documented
+
+### **v3.3.1: zlib, extra admin skills, stable tags**
 - Production image requires Debian `zlib1g` `1:1.2.13.dfsg-1+deb12u1` or newer (CVE-2026-85091, CVE-2026-27171)
 - Admin skills `context-promotion`, `safe-bulk-change`, and `compatibility-governance`
 - `skills/get` can fetch a skill omitted from the edition listing
@@ -342,7 +347,7 @@ When contributing to the MCP implementation documentation:
 2. **MCP Tools Reference**: Include comprehensive tool examples and usage patterns
 3. **Deployment**: Provide MCP-specific configuration and troubleshooting
 4. **Claude Desktop Integration**: Document best practices for AI-assisted workflows
-5. **Version Updates**: Keep version references current (latest: v3.3.1)
+5. **Version Updates**: Keep version references current (latest: v3.4.0)
 
 ---
 
